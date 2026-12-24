@@ -16,7 +16,7 @@ import java.util.Locale;
 
 /**
  * Native SQLite database v3 implementing the Project Ultron blueprint schema:
- * - memories (with 64-dim local cosine-similarity embeddings for offline semantic RAG!)
+ * - memories (with 128-dim local word + char-trigram cosine-similarity embeddings)
  * - facts (subject, relation, object triples)
  * - audit_log (append-only via SQLite triggers)
  * - reminders (persistent queue synced with AlarmManager OS notifications)
@@ -24,7 +24,7 @@ import java.util.Locale;
 public class UltronDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "ultron_local.db";
     private static final int DB_VERSION = 3;
-    private static final int EMBED_DIM = 64;
+    private static final int EMBED_DIM = 128;
 
     public UltronDbHelper(Context ctx) {
         super(ctx, DB_NAME, null, DB_VERSION);
@@ -93,7 +93,7 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         }
     }
 
-    /** Zero-dependency normalized 64-dim SHA-256 feature-hashing vector embedding. */
+    /** 128-dim word + character-trigram SHA-256 feature-hashing embedding (handles bike/biking, code/coding). */
     public static double[] computeEmbedding(String text) {
         double[] vec = new double[EMBED_DIM];
         if (text == null || text.trim().isEmpty()) return vec;
@@ -102,10 +102,12 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             for (String tok : tokens) {
                 if (tok.isEmpty()) continue;
-                byte[] d = md.digest(tok.getBytes(StandardCharsets.UTF_8));
-                int idx = ((d[0] & 0xFF) << 8 | (d[1] & 0xFF)) % EMBED_DIM;
-                double sign = ((d[2] & 1) == 0) ? 1.0 : -1.0;
-                vec[idx] += sign;
+                hashInto(md, vec, "w:" + tok, 1.5);
+                if (tok.length() >= 4) {
+                    for (int i = 0; i + 3 <= tok.length(); i++) {
+                        hashInto(md, vec, "g:" + tok.substring(i, i + 3), 0.6);
+                    }
+                }
             }
         } catch (Exception ignored) {}
         double sumSq = 0.0;
@@ -115,6 +117,13 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             for (int i = 0; i < EMBED_DIM; i++) vec[i] /= norm;
         }
         return vec;
+    }
+
+    private static void hashInto(MessageDigest md, double[] vec, String feature, double weight) {
+        byte[] d = md.digest(feature.getBytes(StandardCharsets.UTF_8));
+        int idx = (((d[0] & 0xFF) << 8) | (d[1] & 0xFF)) % EMBED_DIM;
+        double sign = ((d[2] & 1) == 0) ? 1.0 : -1.0;
+        vec[idx] += sign * weight;
     }
 
     public static double cosineSimilarity(double[] a, double[] b) {
@@ -403,6 +412,50 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             db.delete("memories", "id=?", new String[]{String.valueOf(ids.get(i))});
         }
         return "Compressed " + cut + " old memories into 1 digest.";
+    }
+
+    /** Returns old non-digest memories (ids + texts) eligible for AI semantic compression. */
+    public JSONObject getOldMemoriesForAiCompress(int keepRecent) throws Exception {
+        List<Long> ids = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, content FROM memories WHERE category != 'digest' ORDER BY id ASC", null
+        );
+        try {
+            while (c.moveToNext()) {
+                ids.add(c.getLong(0));
+                texts.add(c.getString(1));
+            }
+        } finally { c.close(); }
+
+        JSONArray idArr = new JSONArray();
+        JSONArray txtArr = new JSONArray();
+        int cut = Math.max(0, ids.size() - keepRecent);
+        for (int i = 0; i < cut; i++) {
+            idArr.put(ids.get(i));
+            txtArr.put(texts.get(i));
+        }
+        return new JSONObject()
+            .put("total", ids.size())
+            .put("cut", cut)
+            .put("ids", idArr)
+            .put("texts", txtArr);
+    }
+
+    /** Replace the specified memory IDs with a single high-importance AI digest memory. */
+    public String replaceOldWithAiDigest(JSONArray ids, String digestText) {
+        if (ids == null || ids.length() == 0) return "Nothing to compress.";
+        String clean = (digestText == null || digestText.trim().isEmpty())
+            ? "Compressed digest."
+            : SafetyGate.redactSecrets(digestText.trim());
+        addMemory(clean, "digest", 0.95);
+        SQLiteDatabase db = getWritableDatabase();
+        int removed = 0;
+        for (int i = 0; i < ids.length(); i++) {
+            long id = ids.optLong(i, -1);
+            if (id > 0) removed += db.delete("memories", "id=?", new String[]{String.valueOf(id)});
+        }
+        return "AI-compressed " + removed + " old memories into 1 semantic digest.";
     }
 
     /** Returns knowledge graph nodes & edges from facts triples for Canvas visualization. */

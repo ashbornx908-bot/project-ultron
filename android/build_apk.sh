@@ -53,9 +53,9 @@ keytool -genkeypair -v -keystore "${KEYSTORE}" -storepass android -alias android
   --ks-pass pass:android \
   --ks-key-alias androiddebugkey \
   --key-pass pass:android \
-  --out "${DIST}/Project-Ultron-v5.0.0.apk" \
+  --out "${DIST}/Project-Ultron-v6.0.0.apk" \
   "${OUT}/aligned.apk"
 
-"${BUILD_TOOLS}/apksigner" verify --print-certs "${DIST}/Project-Ultron-v5.0.0.apk" | head -5
-ls -lh "${DIST}/Project-Ultron-v5.0.0.apk"
-echo "BUILD COMPLETE: ${DIST}/Project-Ultron-v5.0.0.apk"
+"${BUILD_TOOLS}/apksigner" verify --print-certs "${DIST}/Project-Ultron-v6.0.0.apk" | head -5
+ls -lh "${DIST}/Project-Ultron-v6.0.0.apk"
+echo "BUILD COMPLETE: ${DIST}/Project-Ultron-v6.0.0.apk"

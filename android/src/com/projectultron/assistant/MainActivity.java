@@ -49,14 +49,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Project Ultron v3.0.0 — Full Native Android Assistant
- * Upgrades implemented:
- *  1. Real background OS reminders (AlarmManager + NotificationChannel + BootReceiver)
- *  2. Full-resolution camera OCR/VLM photos (UltronFileProvider + EXIF rotation + 1024px resize)
- *  3. True multi-step Gemini Function-Calling Agent Loop (14 real device tools, max 4 steps)
- *  4. On-device 64-dim cosine-similarity semantic vector RAG + clause-by-clause TTS streaming
- *  5. Security Lock (salted SHA-256 PIN + Device Biometric/Keyguard) + AES-256-GCM encrypted backup/restore
- *  6. Opt-in foreground Hands-Free Voice Loop
+ * Project Ultron v6.0.0 — Full Native Android Assistant
+ * Upgrades:
+ *  1. Owner-Only Voice Lock (20-dim on-device voiceprint gate + biometric/PIN-protected OFF toggle)
+ *  2. Hindi / Hinglish local offline command grammar
+ *  3. Video Radar up to 15 min (60% audio energy + 40% RGB scene cuts) + Single-.ZIP Upload Kit
+ *  4. Live YouTube Search Autocomplete Keyword Miner
+ *  5. 128-dim word+trigram semantic RAG + AI semantic digest compression + cluster graph
  */
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private static final int REQ_RECORD_AUDIO = 1001;
@@ -71,6 +70,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_SAVE_PHOTO = 1011;
     private static final int REQ_PICK_VIDEO = 1012;
     private static final int REQ_SAVE_CLIP = 1013;
+    private static final int REQ_SAVE_ZIP = 1014;
+    private static final int REQ_DISABLE_VOICE_LOCK = 1015;
+    private static final int REQ_CLEAR_VOICEPRINT = 1016;
+    private static final int REQ_ENROLL_AUDIO = 1017;
 
     private static final int MAX_TOOL_STEPS = 4;
 
@@ -86,6 +89,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final String KEY_VOICE_ON = "voice_enabled";
     private static final String KEY_HANDS_FREE = "hands_free";
     private static final String KEY_PIN_HASH = "pin_hash";
+    private static final String KEY_VOICE_LOCK_ON = "voice_lock_enabled";
+    private static final String KEY_VOICEPRINT = "owner_voiceprint";
+    private static final String KEY_VOICE_THRESHOLD = "voice_lock_threshold";
 
     private static final String SYSTEM_PROMPT =
         "You are ULTRON — a crisp, composed, hyper-capable, local-first AI assistant running natively on Android. " +
@@ -103,6 +109,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean killEngaged = new AtomicBoolean(false);
+    private final AtomicBoolean voiceVerifyInProgress = new AtomicBoolean(false);
     private boolean ttsReady = false;
     private File pendingPhotoFile = null;
     private String pendingBackupPassphrase = "";
@@ -113,6 +120,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private double pendingClipStartSec = 0.0;
     private double pendingClipEndSec = 30.0;
     private boolean pendingClipAudioOnly = false;
+    private String pendingThumbDataUrl = "";
+    private String pendingKitMetaText = "";
     private String lastUtteranceId = "";
     private boolean appUnlocked = false;
 
@@ -126,7 +135,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         db = new UltronDbHelper(this);
         auto = new AutomationEngine(this);
         ReminderReceiver.ensureChannel(this);
-        db.logAudit("SYSTEM", "app_boot", "v5.0.0 full stack", "android-runtime", "ok");
+        db.logAudit("SYSTEM", "app_boot", "v6.0.0 full stack", "android-runtime", "ok");
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -254,6 +263,89 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
                 return;
             }
+            boolean voiceLockOn = prefs.getBoolean(KEY_VOICE_LOCK_ON, false);
+            double[] ownerVec = voiceLockOn ? SpeakerLock.decode(prefs.getString(KEY_VOICEPRINT, "")) : null;
+            if (voiceLockOn && ownerVec != null) {
+                if (!voiceVerifyInProgress.compareAndSet(false, true)) return;
+                final float threshold = prefs.getFloat(KEY_VOICE_THRESHOLD, 0.78f);
+                emitJs("setState('listening', 'VERIFYING OWNER VOICE (2s)...')");
+                emitEvent("onStudioToast", "Speak normally for 2 seconds to verify owner voice...");
+                executor.execute(() -> {
+                    double[] probe = null;
+                    try {
+                        probe = SpeakerLock.recordVoiceprint(2200);
+                    } finally {
+                        voiceVerifyInProgress.set(false);
+                    }
+                    if (killEngaged.get()) return;
+                    if (probe == null) {
+                        emitEvent("onVoiceError", "No clear speech detected — speak closer to mic.");
+                        emitJs("setState('idle')");
+                        return;
+                    }
+                    double sim = SpeakerLock.cosineSimilarity(ownerVec, probe);
+                    String pct = SpeakerLock.formatScore(sim);
+                    String thrPct = SpeakerLock.formatScore(threshold);
+                    if (sim >= threshold) {
+                        db.logAudit("VOICE_LOCK", "voice_lock_verified", "match=" + pct + " (thr " + thrPct + ")", "SpeakerLock", "ok");
+                        emitEvent("onStudioToast", "OWNER VERIFIED (" + pct + ") — speak command now!");
+                        launchSpeechRecognizer();
+                    } else {
+                        db.logAudit("VOICE_LOCK", "voice_lock_rejected", "match=" + pct + " < thr " + thrPct, "SpeakerLock", "denied");
+                        try {
+                            emitEvent("onNativeReply", new JSONObject()
+                                .put("reply", "REJECTED: Unknown voice (" + pct + " match vs " + thrPct + " required). Command ignored.")
+                                .put("mode", "VOICE LOCK")
+                                .put("silent", true)
+                                .toString());
+                        } catch (Exception ignored) {}
+                        emitJs("setState('alert', 'UNKNOWN VOICE REJECTED')");
+                        mainHandler.postDelayed(() -> {
+                            if (!killEngaged.get()) emitJs("setState('idle')");
+                        }, 1600);
+                    }
+                });
+                return;
+            }
+            launchSpeechRecognizer();
+        });
+    }
+
+    private void enrollOwnerVoiceInternal() {
+        mainHandler.post(() -> {
+            if (prefs.getBoolean(KEY_VOICE_LOCK_ON, false)) {
+                emitEvent("onStudioToast", "Turn Voice Lock OFF (Fingerprint/PIN) before re-enrolling.");
+                return;
+            }
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_ENROLL_AUDIO);
+                return;
+            }
+            if (!voiceVerifyInProgress.compareAndSet(false, true)) return;
+            emitJs("setState('listening', 'ENROLLING VOICEPRINT (3s)...')");
+            emitEvent("onStudioToast", "Speak continuously for 3 seconds (e.g. 'Hey Ultron, this is your owner')...");
+            executor.execute(() -> {
+                double[] vec = null;
+                try {
+                    vec = SpeakerLock.recordVoiceprint(3000);
+                } finally {
+                    voiceVerifyInProgress.set(false);
+                }
+                emitJs("setState('idle')");
+                if (vec == null) {
+                    emitEvent("onVoiceEnrolled", "{\"ok\":false,\"error\":\"Not enough clear voice detected. Try speaking louder in a quieter spot.\"}");
+                    return;
+                }
+                prefs.edit().putString(KEY_VOICEPRINT, SpeakerLock.encode(vec)).apply();
+                db.logAudit("VOICE_LOCK", "voiceprint_enrolled", "20-dim vector saved (no raw audio)", "operator", "ok");
+                emitEvent("onVoiceEnrolled", "{\"ok\":true,\"message\":\"Owner voiceprint enrolled (20-dim acoustic profile, no raw audio stored).\"}");
+            });
+        });
+    }
+
+    private void launchSpeechRecognizer() {
+        mainHandler.post(() -> {
+            if (killEngaged.get() || !appUnlocked) return;
             if (!SpeechRecognizer.isRecognitionAvailable(this)) {
                 emitEvent("onVoiceError", "Speech recognition unavailable on this device.");
                 return;
@@ -359,6 +451,33 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 emitJs("window.onVaultUnlocked && window.onVaultUnlocked()");
             } else {
                 emitEvent("onVoiceError", "Device authentication cancelled.");
+            }
+            return;
+        }
+
+        if (requestCode == REQ_DISABLE_VOICE_LOCK) {
+            if (resultCode == RESULT_OK) {
+                prefs.edit().putBoolean(KEY_VOICE_LOCK_ON, false).apply();
+                db.logAudit("VOICE_LOCK", "voice_lock_disabled_bio", "verified via device lock/biometric", "owner-bio", "ok");
+                emitEvent("onVoiceLockChanged", "{\"enabled\":false,\"hasVoiceprint\":" + !prefs.getString(KEY_VOICEPRINT, "").isEmpty() + "}");
+                emitEvent("onStudioToast", "Owner Voice Lock turned OFF.");
+            } else {
+                db.logAudit("VOICE_LOCK", "voice_lock_disable_denied", "biometric/lock cancelled or failed", "SafetyGate", "denied");
+                emitEvent("onVoiceLockChanged", "{\"enabled\":true,\"hasVoiceprint\":" + !prefs.getString(KEY_VOICEPRINT, "").isEmpty() + "}");
+                emitEvent("onStudioToast", "Authentication required — Voice Lock remains ON.");
+            }
+            return;
+        }
+
+        if (requestCode == REQ_CLEAR_VOICEPRINT) {
+            if (resultCode == RESULT_OK) {
+                prefs.edit().remove(KEY_VOICEPRINT).putBoolean(KEY_VOICE_LOCK_ON, false).apply();
+                db.logAudit("VOICE_LOCK", "voiceprint_cleared_bio", "owner voiceprint deleted", "owner-bio", "ok");
+                emitEvent("onVoiceLockChanged", "{\"enabled\":false,\"hasVoiceprint\":false}");
+                emitEvent("onStudioToast", "Voiceprint cleared & Voice Lock turned OFF.");
+            } else {
+                db.logAudit("VOICE_LOCK", "voiceprint_clear_denied", "biometric/lock cancelled or failed", "SafetyGate", "denied");
+                emitEvent("onStudioToast", "Authentication required — Voiceprint kept.");
             }
             return;
         }
@@ -501,7 +620,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 try {
                     JSONObject meta = VideoClipper.inspectVideo(this, uri);
                     selectedVideoDurationSec = meta.optDouble("duration_sec", 0.0);
-                    emitEvent("onStudioToast", "Scanning audio energy peaks...");
+                    emitEvent("onStudioToast", "Scanning audio peaks + scene cuts...");
                     meta.put("clips", VideoClipper.detectAudioHighlights(this, uri, selectedVideoDurationSec, 30));
                     db.logAudit("STUDIO", "video_radar_scan", meta.optDouble("duration_sec") + "s", "operator", "ok");
                     emitEvent("onVideoLoaded", meta.toString());
@@ -530,6 +649,32 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     emitEvent("onStudioToast", (audioOnly ? "Audio saved! " : "Clip saved! ") + (res.optLong("bytes") / 1024) + " KB (" + s + "s–" + e + "s)");
                 } catch (Exception ex) {
                     emitEvent("onStudioToast", "Export failed: " + ex.getMessage());
+                }
+            });
+            return;
+        }
+
+        if (requestCode == REQ_SAVE_ZIP && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri outUri = data.getData();
+            final Uri inUri = selectedVideoUri;
+            final double s = pendingClipStartSec;
+            final double e = pendingClipEndSec;
+            final String thumb = pendingThumbDataUrl;
+            final String metaTxt = pendingKitMetaText;
+            pendingThumbDataUrl = "";
+            pendingKitMetaText = "";
+            if (inUri == null) {
+                emitEvent("onStudioToast", "Select a video first.");
+                return;
+            }
+            emitEvent("onStudioToast", "Packaging .ZIP Upload Kit (clip + thumb + SEO)...");
+            executor.execute(() -> {
+                try {
+                    JSONObject res = VideoClipper.exportUploadKitZip(this, inUri, outUri, s, e, thumb, metaTxt);
+                    db.logAudit("STUDIO", "upload_kit_zip", s + "s-" + e + "s (" + res.optLong("bytes") + "B)", "operator", "ok");
+                    emitEvent("onStudioToast", "Upload Kit .ZIP saved! (" + (res.optLong("bytes") / 1024) + " KB)");
+                } catch (Exception ex) {
+                    emitEvent("onStudioToast", "ZIP export failed: " + ex.getMessage());
                 }
             });
             return;
@@ -594,6 +739,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (requestCode == REQ_RECORD_AUDIO) {
             if (granted) startListeningInternal();
             else emitEvent("onVoiceError", "Microphone permission denied.");
+        } else if (requestCode == REQ_ENROLL_AUDIO) {
+            if (granted) enrollOwnerVoiceInternal();
+            else emitEvent("onVoiceEnrolled", "{\"ok\":false,\"error\":\"Microphone permission denied.\"}");
         } else if (requestCode == REQ_CAMERA) {
             if (granted) openConsentCamera();
             else emitEvent("onVoiceError", "Camera permission denied.");
@@ -860,33 +1008,80 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         return new JSONObject(sb.toString()).optString("reply", sb.toString());
     }
 
-    /** Instant offline intents (handles explicit single commands with zero latency). */
+    /** Instant offline intents (English + Hindi/Hinglish local grammar, zero latency). */
     private String tryLocalAutomation(String raw) {
-        String low = raw.trim().toLowerCase(Locale.ROOT);
-        if (low.equals("battery") || low.equals("device status") || low.equals("phone status")) {
+        String trimmed = raw.trim();
+        String low = trimmed.toLowerCase(Locale.ROOT);
+        // Battery (EN + HI/Hinglish)
+        if (low.equals("battery") || low.equals("device status") || low.equals("phone status")
+            || low.equals("battery batao") || low.equals("battery kitni hai") || low.equals("charge kitna hai")) {
             db.logAudit("DEVICE", "device_status", "read telemetry", "auto-tier1", "ok");
             return auto.getBatterySummary();
         }
-        if (low.equals("flashlight on") || low.equals("torch on")) return auto.setFlashlight(true);
-        if (low.equals("flashlight off") || low.equals("torch off")) return auto.setFlashlight(false);
+        // Torch / Flashlight (EN + HI/Hinglish)
+        if (low.equals("flashlight on") || low.equals("torch on")
+            || low.equals("torch chalu karo") || low.equals("torch jalao") || low.equals("torch on karo")
+            || low.equals("flashlight chalu karo") || low.equals("light jalao")) {
+            return auto.setFlashlight(true);
+        }
+        if (low.equals("flashlight off") || low.equals("torch off")
+            || low.equals("torch band karo") || low.equals("torch off karo")
+            || low.equals("flashlight band karo") || low.equals("light band karo")) {
+            return auto.setFlashlight(false);
+        }
         if (low.equals("flashlight") || low.equals("torch")) return auto.toggleFlashlight();
 
-        Matcher volPct = Pattern.compile("^volume\\s*(?:to)?\\s*(\\d{1,3})\\s*%?$").matcher(low);
+        // Volume (EN + HI/Hinglish)
+        Matcher volPct = Pattern.compile("^(?:volume|awaaz)\\s*(?:to|karo)?\\s*(\\d{1,3})\\s*%?$").matcher(low);
         if (volPct.find()) return auto.setMediaVolumePercent(Integer.parseInt(volPct.group(1)));
-        if (low.equals("volume up") || low.equals("louder")) return auto.adjustMediaVolume(true);
-        if (low.equals("volume down") || low.equals("quieter")) return auto.adjustMediaVolume(false);
-        if (low.equals("mute")) return auto.setMediaVolumePercent(0);
+        if (low.equals("volume up") || low.equals("louder") || low.equals("volume badhao") || low.equals("awaaz badhao")) {
+            return auto.adjustMediaVolume(true);
+        }
+        if (low.equals("volume down") || low.equals("quieter") || low.equals("volume kam karo") || low.equals("awaaz kam karo")) {
+            return auto.adjustMediaVolume(false);
+        }
+        if (low.equals("mute") || low.equals("mute karo") || low.equals("awaaz band karo")) {
+            return auto.setMediaVolumePercent(0);
+        }
 
-        if (low.equals("wifi") || low.equals("wifi settings")) return auto.openSystemSettings("wifi");
-        if (low.equals("bluetooth") || low.equals("bluetooth settings")) return auto.openSystemSettings("bluetooth");
+        // Settings
+        if (low.equals("wifi") || low.equals("wifi settings") || low.equals("wifi kholo")) return auto.openSystemSettings("wifi");
+        if (low.equals("bluetooth") || low.equals("bluetooth settings") || low.equals("bluetooth kholo")) return auto.openSystemSettings("bluetooth");
 
-        Matcher openApp = Pattern.compile("^open\\s+([a-z0-9\\s._-]+)$", Pattern.CASE_INSENSITIVE).matcher(raw.trim());
+        // Open app: "open youtube", "kholo youtube", "youtube kholo"
+        Matcher openApp = Pattern.compile("^open\\s+([a-z0-9\\s._-]+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (!openApp.find()) openApp = Pattern.compile("^kholo\\s+([a-z0-9\\s._-]+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (!openApp.find()) openApp = Pattern.compile("^([a-z0-9\\s._-]+?)\\s+kholo$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (openApp.find()) {
             String target = openApp.group(1).trim();
             if (target.equalsIgnoreCase("camera")) { openConsentCamera(); return "Opening full-res camera."; }
             return auto.launchAppByName(target);
         }
-        Matcher rem = Pattern.compile("^remind(?:\\s+me)?\\s+in\\s+(\\d+)\\s*(s|sec|m|min|minutes|h|hr|hours)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw.trim());
+
+        // Hindi/Hinglish quick memory: "yaad rakho key = value" or "yaad rakho note"
+        Matcher yaad = Pattern.compile("^yaad\\s+rakho\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (yaad.find()) {
+            String body = yaad.group(1).trim();
+            try {
+                if (body.contains("=")) {
+                    int eq = body.indexOf('=');
+                    String k = body.substring(0, eq).trim();
+                    String v = body.substring(eq + 1).trim();
+                    db.rememberFact(k, "is", v);
+                    db.addMemory(k + " is " + v, "fact", 0.85);
+                    db.logAudit("MEMORY", "yaad_rakho_fact", k, "auto-hi", "ok");
+                    return "Yaad rakh liya, Boss: " + k + " = " + v;
+                } else {
+                    db.addMemory(body, "personal", 0.8);
+                    db.logAudit("MEMORY", "yaad_rakho_note", body, "auto-hi", "ok");
+                    return "Yaad rakh liya, Boss: " + body;
+                }
+            } catch (Exception e) {
+                return e.getMessage();
+            }
+        }
+
+        Matcher rem = Pattern.compile("^remind(?:\\s+me)?\\s+in\\s+(\\d+)\\s*(s|sec|m|min|minutes|h|hr|hours)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (rem.find()) {
             int n = Integer.parseInt(rem.group(1));
             String unit = rem.group(2).toLowerCase(Locale.ROOT);
@@ -898,11 +1093,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             db.logAudit("SCHEDULER", "schedule_bg_reminder", "#" + id + " " + note, "auto-tier2", "ok");
             return "Background OS reminder #" + id + " scheduled in " + n + " " + unit + ": " + note;
         }
-        Matcher dial = Pattern.compile("^(?:call|dial)\\s+([0-9+*#\\s\\-]+)$", Pattern.CASE_INSENSITIVE).matcher(raw.trim());
+        Matcher dial = Pattern.compile("^(?:call|dial)\\s+([0-9+*#\\s\\-]+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (dial.find()) return auto.openDialer(dial.group(1));
-        Matcher sms = Pattern.compile("^(?:sms|text)\\s+([0-9+*#\\-]+)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw.trim());
+        Matcher sms = Pattern.compile("^(?:sms|text)\\s+([0-9+*#\\-]+)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (sms.find()) return auto.composeSms(sms.group(1), sms.group(2));
-        Matcher copy = Pattern.compile("^copy\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw.trim());
+        Matcher copy = Pattern.compile("^copy\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (copy.find()) return auto.copyToClipboard(copy.group(1));
         if (low.equals("read clipboard") || low.equals("clipboard")) return auto.readClipboardSafe();
         if (low.equals("camera") || low.equals("scan photo") || low.equals("ocr")) {
@@ -932,6 +1127,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     .put("briefingMin", prefs.getInt(BriefingReceiver.KEY_BRIEFING_MIN, 30))
                     .put("trendGeo", prefs.getString(BriefingReceiver.KEY_TREND_GEO, "IN"))
                     .put("hasPin", !prefs.getString(KEY_PIN_HASH, "").isEmpty())
+                    .put("hasVoiceprint", !prefs.getString(KEY_VOICEPRINT, "").isEmpty())
+                    .put("voiceLockEnabled", prefs.getBoolean(KEY_VOICE_LOCK_ON, false))
+                    .put("voiceLockThreshold", Math.round(prefs.getFloat(KEY_VOICE_THRESHOLD, 0.78f) * 100.0))
                     .put("unlocked", appUnlocked)
                     .put("killEngaged", killEngaged.get())
                     .toString();
@@ -1073,9 +1271,143 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return msg;
         }
         @JavascriptInterface
+        public void aiCompressMemories(int keepRecent) {
+            final int keep = Math.max(3, keepRecent);
+            executor.execute(() -> {
+                try {
+                    JSONObject pack = db.getOldMemoriesForAiCompress(keep);
+                    int cut = pack.optInt("cut", 0);
+                    if (cut <= 0) {
+                        emitEvent("onStudioToast", "Nothing to compress yet (" + pack.optInt("total", 0) + " memories <= " + keep + ").");
+                        return;
+                    }
+                    String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+                    if (apiKey.isEmpty()) {
+                        String msg = db.compressMemories(keep);
+                        db.logAudit("MEMORY", "compress_local_fallback", msg, "operator", "ok");
+                        emitEvent("onStudioToast", msg);
+                        emitJs("window.loadMemories && window.loadMemories()");
+                        return;
+                    }
+                    emitEvent("onStudioToast", "AI-compressing " + cut + " old memories...");
+                    JSONArray texts = pack.getJSONArray("texts");
+                    StringBuilder raw = new StringBuilder();
+                    for (int i = 0; i < texts.length(); i++) {
+                        raw.append("- ").append(texts.getString(i)).append('\n');
+                    }
+                    String model = prefs.getString(KEY_MODEL, "gemini-2.5-flash");
+                    String prompt = "Distill these older personal memories into 3 to 5 concise, factual bullet points preserving names, preferences, goals, and key decisions. Never include secrets.\n\n" +
+                        SafetyGate.wrapUntrustedData(raw.toString(), "memories");
+                    JSONObject body = new JSONObject().put("contents",
+                        new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
+                    JSONObject resp = postGeminiJson(apiKey, model, body);
+                    String digest = resp.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                        .getJSONArray("parts").getJSONObject(0).getString("text");
+                    String msg = db.replaceOldWithAiDigest(pack.getJSONArray("ids"), "AI Digest: " + digest);
+                    db.logAudit("MEMORY", "ai_compress", msg, "operator", "ok");
+                    emitEvent("onStudioToast", msg);
+                    emitJs("window.loadMemories && window.loadMemories()");
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "AI compress failed: " + SafetyGate.redactSecrets(e.getMessage()));
+                }
+            });
+        }
+        @JavascriptInterface
         public String getFactsGraph() {
             try { return db.getFactsGraphJson().toString(); }
             catch (Exception e) { return "{\"facts\":[],\"workspaces\":{}}"; }
+        }
+
+        // ---- v6.0.0 Owner-Only Voice Lock (OFF / Clear strictly gated by Bio or PIN) ----
+        @JavascriptInterface
+        public void enrollOwnerVoice() {
+            enrollOwnerVoiceInternal();
+        }
+        @JavascriptInterface
+        public String enableVoiceLock() {
+            if (prefs.getString(KEY_VOICEPRINT, "").isEmpty()) {
+                return "{\"ok\":false,\"error\":\"Enroll your 3-second owner voiceprint first.\"}";
+            }
+            prefs.edit().putBoolean(KEY_VOICE_LOCK_ON, true).apply();
+            db.logAudit("VOICE_LOCK", "voice_lock_enabled", "owner voice verification required", "operator", "ok");
+            return "{\"ok\":true}";
+        }
+        @JavascriptInterface
+        public String setVoiceLockThreshold(float percent) {
+            float clamped = Math.max(0.60f, Math.min(0.92f, percent > 1.0f ? percent / 100.0f : percent));
+            prefs.edit().putFloat(KEY_VOICE_THRESHOLD, clamped).apply();
+            return "{\"ok\":true,\"threshold\":" + Math.round(clamped * 100.0) + "}";
+        }
+        @JavascriptInterface
+        public void requestDisableVoiceLockWithBio() {
+            mainHandler.post(() -> {
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                if (km != null && km.isDeviceSecure()) {
+                    @SuppressWarnings("deprecation")
+                    Intent intent = km.createConfirmDeviceCredentialIntent("Disable Owner Voice Lock", "Verify fingerprint or screen lock to turn OFF Voice Lock");
+                    if (intent != null) {
+                        startActivityForResult(intent, REQ_DISABLE_VOICE_LOCK);
+                        return;
+                    }
+                }
+                emitEvent("onStudioToast", "No device fingerprint/screen lock configured — use your in-app PIN.");
+            });
+        }
+        @JavascriptInterface
+        public String disableVoiceLockWithPin(String pin) {
+            String stored = prefs.getString(KEY_PIN_HASH, "");
+            if (stored.isEmpty()) {
+                db.logAudit("VOICE_LOCK", "voice_lock_disable_denied", "no PIN set", "SafetyGate", "denied");
+                return "{\"ok\":false,\"error\":\"No in-app PIN set. Enable a PIN in Security Lock or use device fingerprint/screen lock.\"}";
+            }
+            if (SecurityVault.verifyPin(pin == null ? "" : pin.trim(), stored)) {
+                prefs.edit().putBoolean(KEY_VOICE_LOCK_ON, false).apply();
+                db.logAudit("VOICE_LOCK", "voice_lock_disabled_pin", "verified via salted SHA-256 PIN", "owner-pin", "ok");
+                return "{\"ok\":true}";
+            }
+            db.logAudit("VOICE_LOCK", "voice_lock_disable_denied", "incorrect PIN", "SafetyGate", "denied");
+            return "{\"ok\":false,\"error\":\"Wrong PIN — Owner Voice Lock remains ON.\"}";
+        }
+        @JavascriptInterface
+        public void requestClearVoiceprintWithBio() {
+            mainHandler.post(() -> {
+                if (!prefs.getBoolean(KEY_VOICE_LOCK_ON, false)) {
+                    prefs.edit().remove(KEY_VOICEPRINT).apply();
+                    db.logAudit("VOICE_LOCK", "voiceprint_cleared", "Voice Lock was already OFF", "operator", "ok");
+                    emitEvent("onVoiceLockChanged", "{\"enabled\":false,\"hasVoiceprint\":false}");
+                    emitEvent("onStudioToast", "Voiceprint cleared.");
+                    return;
+                }
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                if (km != null && km.isDeviceSecure()) {
+                    @SuppressWarnings("deprecation")
+                    Intent intent = km.createConfirmDeviceCredentialIntent("Clear Owner Voiceprint", "Verify fingerprint or screen lock to delete your voiceprint");
+                    if (intent != null) {
+                        startActivityForResult(intent, REQ_CLEAR_VOICEPRINT);
+                        return;
+                    }
+                }
+                emitEvent("onStudioToast", "No device fingerprint/screen lock configured — use your in-app PIN.");
+            });
+        }
+        @JavascriptInterface
+        public String clearVoiceprintWithPin(String pin) {
+            if (!prefs.getBoolean(KEY_VOICE_LOCK_ON, false)) {
+                prefs.edit().remove(KEY_VOICEPRINT).apply();
+                db.logAudit("VOICE_LOCK", "voiceprint_cleared", "Voice Lock was already OFF", "operator", "ok");
+                return "{\"ok\":true}";
+            }
+            String stored = prefs.getString(KEY_PIN_HASH, "");
+            if (stored.isEmpty()) {
+                return "{\"ok\":false,\"error\":\"No in-app PIN set. Use device fingerprint/screen lock.\"}";
+            }
+            if (SecurityVault.verifyPin(pin == null ? "" : pin.trim(), stored)) {
+                prefs.edit().remove(KEY_VOICEPRINT).putBoolean(KEY_VOICE_LOCK_ON, false).apply();
+                db.logAudit("VOICE_LOCK", "voiceprint_cleared_pin", "owner voiceprint deleted", "owner-pin", "ok");
+                return "{\"ok\":true}";
+            }
+            db.logAudit("VOICE_LOCK", "voiceprint_clear_denied", "incorrect PIN", "SafetyGate", "denied");
+            return "{\"ok\":false,\"error\":\"Wrong PIN — Voiceprint kept.\"}";
         }
 
         // Security Lock (Salted SHA-256 PIN + Device Biometric / Screen Lock)
@@ -1090,6 +1422,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
         @JavascriptInterface
         public String removePin() {
+            if (prefs.getBoolean(KEY_VOICE_LOCK_ON, false)) {
+                return "{\"ok\":false,\"error\":\"Turn Owner Voice Lock OFF before removing your PIN.\"}";
+            }
             prefs.edit().remove(KEY_PIN_HASH).apply();
             appUnlocked = true;
             db.logAudit("SECURITY", "pin_removed", "cleared", "operator", "ok");
@@ -1357,14 +1692,41 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 startActivityForResult(i, REQ_SAVE_CLIP);
             });
         }
+        @JavascriptInterface
+        public void exportUploadKitZip(double startSec, double endSec, String thumbDataUrl, String metaText, String filename) {
+            if (selectedVideoUri == null) {
+                emitEvent("onStudioToast", "Upload/pick a video first.");
+                return;
+            }
+            pendingClipStartSec = startSec;
+            pendingClipEndSec = endSec;
+            pendingThumbDataUrl = thumbDataUrl == null ? "" : thumbDataUrl;
+            pendingKitMetaText = metaText == null ? "" : metaText;
+            final String name = (filename == null || filename.trim().isEmpty()) ? "ultron_upload_kit.zip" : filename.trim();
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/zip");
+                i.putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(i, REQ_SAVE_ZIP);
+            });
+        }
 
-        // ---- v4.0.0 GROWTH: Live Trending Topics & YouTube Algorithm Analyzer ----
+        // ---- v6.0.0 GROWTH: Live Trending Topics, YouTube Keywords & Algorithm Analyzer ----
         @JavascriptInterface
         public void fetchTrendingTopics(String geo) {
             executor.execute(() -> {
                 String json = YouTubeAnalyzer.fetchGoogleTrendsJson(geo);
                 db.logAudit("GROWTH", "fetch_trends", geo, "auto-tier1", "ok");
                 emitEvent("onTrendsLoaded", json);
+            });
+        }
+        @JavascriptInterface
+        public void fetchYouTubeKeywords(String query, String geo) {
+            executor.execute(() -> {
+                String json = YouTubeAnalyzer.fetchYouTubeSuggestionsJson(query, geo);
+                db.logAudit("GROWTH", "yt_keyword_mine", query + " (" + geo + ")", "auto-tier1", "ok");
+                emitEvent("onYtKeywordsLoaded", json);
             });
         }
         @JavascriptInterface
@@ -1489,7 +1851,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         emitEvent("onNativeReply", new JSONObject().put("reply", auto.webSearchWrapped(q)).put("mode", "WEB SEARCH").toString());
                         return;
                     }
-                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v3.0 ready, Boss. Add your Gemini API key in CONFIG to unlock multi-step AI tool calling & sharp full-res photo OCR — or use local commands (battery, torch, open app, remind me in 5 min ..., camera, search ...).\",\"mode\":\"LOCAL\"}");
+                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.0 ready, Boss. Add your Gemini API key in CONFIG for multi-step AI tools & OCR — or use offline EN/Hinglish commands (battery batao, torch chalu/band karo, kholo youtube, yaad rakho k = v, remind me in 5 min ..., camera, search ...).\",\"mode\":\"LOCAL\"}");
                 } catch (Exception e) {
                     db.logAudit("PRIME", "agent_error", e.getMessage(), "auto", "error");
                     try { emitEvent("onNativeReply", new JSONObject().put("reply", "Error: " + SafetyGate.redactSecrets(e.getMessage())).put("mode", "ERROR").toString()); } catch (Exception ignored) {}

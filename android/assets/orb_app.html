@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v5.0.0</title>
+<title>Project Ultron v6.0.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -154,11 +154,22 @@
   <button class="secondary-btn" style="width:220px;" onclick="attemptBioUnlock()">BIOMETRIC / SCREEN LOCK</button>
 </div>
 
+<div id="voiceAuthOverlay" style="position:fixed;inset:0;z-index:998;background:rgba(5,8,17,0.94);display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:12px;">
+  <div class="dot" style="width:12px;height:12px;"></div>
+  <h2 id="voiceAuthTitle" style="font-size:13px;letter-spacing:2px;color:#f87171;text-align:center;">OWNER VERIFICATION REQUIRED</h2>
+  <p style="font-size:10px;color:#94a3b8;text-align:center;max-width:280px;">Verify with your device fingerprint / screen lock or in-app PIN to change Owner Voice Lock.</p>
+  <button class="primary-btn" style="width:240px;" onclick="verifyVoiceGateBio()">FINGERPRINT / SCREEN LOCK</button>
+  <input id="voiceGatePin" type="password" inputmode="numeric" placeholder="In-app PIN" style="width:240px;text-align:center;letter-spacing:4px;font-size:15px;background:#02050c;color:#f1f5f9;border:1px solid #ef4444;border-radius:8px;padding:9px;font-family:var(--mono);">
+  <div id="voiceGateErr" style="color:#fca5a5;font-size:10px;min-height:14px;"></div>
+  <button class="secondary-btn" style="width:240px;" onclick="verifyVoiceGatePin()">VERIFY WITH PIN</button>
+  <button class="del-btn" style="padding:6px 14px;" onclick="closeVoiceAuthGate()">CANCEL (KEEP LOCK ON)</button>
+</div>
+
 <div class="app">
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v4.0 STUDIO</span>
+      <span class="mode-pill" id="modePill">v6.0 PRO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -169,7 +180,7 @@
       <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">AGENT · EDIT · CLIP · YOUTUBE GROWTH</div>
+        <div class="state-sub" id="stateSub">VOICE LOCK · AGENT · STUDIO · GROWTH</div>
         <div class="orb-actions">
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
           <button class="mini-btn" onclick="silenceVoice()">STOP TTS</button>
@@ -179,8 +190,8 @@
     </div>
     <div class="messages" id="messages"></div>
     <div class="chips">
-      <button class="chip" onclick="quickCmd('battery')">battery</button>
-      <button class="chip" onclick="quickCmd('flashlight on')">torch on</button>
+      <button class="chip" onclick="quickCmd('battery batao')">battery batao</button>
+      <button class="chip" onclick="quickCmd('torch chalu karo')">torch chalu</button>
       <button class="chip" onclick="goStudio('video')">clip video</button>
       <button class="chip" onclick="goStudio('growth')">yt trends</button>
       <button class="chip" onclick="quickCmd('help')">help</button>
@@ -332,7 +343,7 @@
       </div>
 
       <div class="card">
-        <div class="head"><span>VIRAL CLIP RADAR (AUDIO PEAKS)</span><button class="del-btn" onclick="rankClipsNow()">SORT</button></div>
+        <div class="head"><span>VIRAL CLIP RADAR (15m · AUDIO + SCENE)</span><button class="del-btn" onclick="rankClipsNow()">SORT</button></div>
         <div class="composer" style="margin-bottom:6px;">
           <select id="chunkSec" style="flex:1;">
             <option value="15">15s Quick Clips</option>
@@ -342,6 +353,7 @@
           <button class="mini-btn mic" onclick="runRadarScan()">RADAR SCAN</button>
         </div>
         <button class="primary-btn" style="margin-bottom:4px;" onclick="runOneFlowKit()">ONE-FLOW: TOP CLIP → THUMB → SEO KIT</button>
+        <button class="secondary-btn" style="margin-bottom:4px;" onclick="exportZipKit()">EXPORT .ZIP UPLOAD KIT (CLIP + THUMB + TXT)</button>
         <div id="clipList"></div>
       </div>
     </div>
@@ -361,7 +373,16 @@
           </select>
           <button class="send-btn" style="flex:1;" onclick="loadTrends()">FETCH LIVE TRENDS</button>
         </div>
-        <div id="trendList" style="font-size:10px;color:#94a3b8;max-height:140px;overflow-y:auto;">Tap FETCH LIVE TRENDS to pull live daily topics.</div>
+        <div id="trendList" style="font-size:10px;color:#94a3b8;max-height:130px;overflow-y:auto;">Tap FETCH LIVE TRENDS to pull live daily topics.</div>
+      </div>
+
+      <div class="card">
+        <div class="head"><span>YOUTUBE KEYWORD MINER</span><span>AUTOCOMPLETE</span></div>
+        <div class="composer" style="margin-bottom:6px;">
+          <input id="ytKwQuery" type="text" placeholder="e.g. ai tools india, bgmi tips">
+          <button class="send-btn" onclick="mineYtKeywords()">MINE</button>
+        </div>
+        <div id="ytKwChips" style="display:flex;flex-wrap:wrap;gap:5px;font-size:10px;color:#94a3b8;">Tap any keyword chip to merge it into your Tags.</div>
       </div>
 
       <div class="card">
@@ -389,8 +410,8 @@
   <!-- 4. RAG MEMORY WORKSPACES & GRAPH -->
   <section id="scr-memory" class="screen">
     <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
-      <span>MEMORY WORKSPACES &amp; GRAPH</span>
-      <button class="del-btn" onclick="compressMemNow()">COMPRESS</button>
+      <span>128-DIM RAG &amp; CLUSTER GRAPH</span>
+      <button class="del-btn" onclick="compressMemNow()">AI COMPRESS</button>
     </div>
     <div class="chips" id="wsChips">
       <button class="chip" style="border-color:#ef4444;color:#fecaca;" onclick="setWs('all', this)">All</button>
@@ -404,10 +425,10 @@
       <button class="send-btn" onclick="saveMemoryNote()">SAVE</button>
     </div>
     <div class="composer">
-      <input id="memSearch" type="text" placeholder="Semantic cosine search..." oninput="searchMem()">
+      <input id="memSearch" type="text" placeholder="128-dim word+trigram search..." oninput="searchMem()">
       <button class="mini-btn" onclick="toggleGraph()">GRAPH</button>
     </div>
-    <canvas id="graphCanvas" width="360" height="145" style="display:none;width:100%;height:145px;background:#02050c;border:1px solid rgba(239,68,68,0.28);border-radius:8px;flex-shrink:0;"></canvas>
+    <canvas id="graphCanvas" width="360" height="190" style="display:none;width:100%;height:190px;background:#02050c;border:1px solid rgba(239,68,68,0.28);border-radius:8px;flex-shrink:0;"></canvas>
     <div class="scroll-list" id="memoryList"></div>
   </section>
 
@@ -459,6 +480,27 @@
         <button class="secondary-btn" onclick="clearKey()">REMOVE SAVED API KEYS</button>
       </div>
 
+      <div class="section-title">OWNER-ONLY VOICE LOCK (BIO / PIN PROTECTED)</div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:6px;">
+          <span id="vlPrintStatus" style="color:#94a3b8;">Voiceprint: Not enrolled</span>
+          <span id="vlLockBadge" style="color:#94a3b8;font-weight:700;">LOCK: OFF</span>
+        </div>
+        <button class="secondary-btn" onclick="enrollOwnerVoice()">ENROLL OWNER VOICEPRINT (3s)</button>
+        <div class="slider-row">
+          <label>Match <span id="vlThrLabel">78%</span></label>
+          <input id="vlThrSlider" type="range" min="60" max="92" value="78" oninput="updateVoiceThr(this.value)">
+        </div>
+        <div class="btn-row">
+          <button class="primary-btn" id="vlOnBtn" onclick="turnOnVoiceLock()">TURN ON</button>
+          <button class="secondary-btn" id="vlOffBtn" onclick="openVoiceAuthGate('disable')">OFF (BIO / PIN)</button>
+        </div>
+        <button class="secondary-btn" onclick="openVoiceAuthGate('clear')">CLEAR / RE-ENROLL VOICEPRINT (AUTH)</button>
+        <div style="font-size:9px;color:#64748b;line-height:1.35;">
+          On-device 20-dim acoustic profile (no raw audio stored). Deters other voices; not banking-grade biometrics. Turning OFF or clearing requires device fingerprint/screen lock or your in-app PIN. STOP_ALL does NOT disable Voice Lock.
+        </div>
+      </div>
+
       <div class="section-title">SECURITY LOCK &amp; ENCRYPTED BACKUP</div>
       <div class="card">
         <div class="field"><label>IN-APP PIN (SALTED SHA-256)</label><input id="newPinInput" type="password" inputmode="numeric" placeholder="4+ digits"></div>
@@ -503,7 +545,7 @@
   window.pState = pState;
 
   const MODES = {
-    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'AGENT · EDIT · CLIP · YOUTUBE GROWTH' },
+    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'VOICE LOCK · AGENT · STUDIO · GROWTH' },
     listening: { speed: 0.04,  pulse: 0.13, color: [248,113,113], sub: 'LISTENING · SPEAK NOW' },
     thinking:  { speed: 0.085, pulse: 0.13, color: [245,158,11],  sub: 'AGENT LOOP & POLICY CHECK' },
     speaking:  { speed: 0.06,  pulse: 0.18, color: [239,68,68],   sub: 'STREAMING TTS · TAP STOP TTS' },
@@ -592,7 +634,7 @@
   window.onVoiceTranscript = txt => { document.getElementById('chatInput').value = txt; sendChat(); };
   window.onVoiceError = msg => showToast(msg);
   window.onNativeReply = jsonStr => {
-    try { const r = JSON.parse(jsonStr); addMsg('bot', r.reply || '', 'ULTRON // ' + (r.mode || 'AI'), true); }
+    try { const r = JSON.parse(jsonStr); addMsg('bot', r.reply || '', 'ULTRON // ' + (r.mode || 'AI'), !r.silent); }
     catch { addMsg('bot', String(jsonStr), 'ULTRON'); }
     if (!killEngaged) setState('idle');
   };
@@ -766,7 +808,7 @@
     document.getElementById('clipEnd').value = Math.min(30, meta.duration_sec || 30);
     videoClips = meta.clips || [];
     renderClips();
-    showToast('Audio peaks scanned — ' + videoClips.length + ' clips ranked!');
+    showToast('Audio peaks + scene cuts scanned — ' + videoClips.length + ' clips ranked!');
   };
   window.runRadarScan = () => {
     if (!hasNative) return;
@@ -776,7 +818,7 @@
   window.onClipsRanked = jsonStr => {
     videoClips = JSON.parse(jsonStr || '[]');
     renderClips();
-    showToast('Radar ranked ' + videoClips.length + ' clips by audio energy!');
+    showToast('Radar ranked ' + videoClips.length + ' clips (60% audio + 40% scene)!');
   };
   window.grabThumb = startSec => {
     if (!hasNative) return;
@@ -796,6 +838,32 @@
     }
     window.switchStudio('growth');
     showToast(`One-Flow ready: Top clip ${top.start_sec}s–${top.end_sec}s → thumb in PHOTO + trends in GROWTH!`);
+  };
+  window.exportZipKit = () => {
+    if (!hasNative) return;
+    const s = parseFloat(document.getElementById('clipStart').value || '0');
+    const e = parseFloat(document.getElementById('clipEnd').value || '30');
+    if (e <= s) { showToast('End time must be greater than start time.'); return; }
+    const thumbUrl = pImg ? document.getElementById('photoCanvas').toDataURL('image/jpeg', 0.90) : '';
+    const metaText = [
+      'PROJECT ULTRON v6.0.0 — UPLOAD KIT',
+      'Clip Window: ' + s + 's – ' + e + 's',
+      'Format: ' + document.getElementById('ytFmt').value,
+      'Niche: ' + document.getElementById('ytNiche').value,
+      '',
+      '=== TITLE ===',
+      document.getElementById('ytTitle').value || '(add in GROWTH tab)',
+      '',
+      '=== DESCRIPTION ===',
+      document.getElementById('ytDesc').value || '(add in GROWTH tab)',
+      '',
+      '=== TAGS ===',
+      document.getElementById('ytTags').value || '(mine in GROWTH tab)',
+      '',
+      '=== AI OPTIMIZE PLAN ===',
+      document.getElementById('ytAiBox').textContent || '(run AI OPTIMIZE in GROWTH tab)'
+    ].join('\n');
+    UltronNative.exportUploadKitZip(s, e, thumbUrl, metaText, `ultron_kit_${s}_${e}.zip`);
   };
   function clipTotal(cl) {
     return Math.round(((cl.hook * 0.35) + (cl.pacing * 0.25) + (cl.clarity * 0.20) + (cl.relevance * 0.20)) * 10);
@@ -819,7 +887,7 @@
           <span>#${i+1} ${esc(cl.label)} (${cl.start_sec}s–${cl.end_sec}s)</span>
           <span id="cs_${i}" style="color:#10b981;">${clipTotal(cl)}/100</span>
         </div>
-        ${cl.energy !== undefined ? `<div style="font-size:9px;color:#94a3b8;margin-top:2px;">Audio Peak Energy: ${Math.round(cl.energy * 100)}%</div>` : ''}
+        ${(cl.energy !== undefined || cl.scene !== undefined) ? `<div style="font-size:9px;color:#94a3b8;margin-top:2px;">Audio Peak: ${Math.round((cl.energy||0) * 100)}% · Scene Cuts: ${Math.round((cl.scene||0) * 100)}%</div>` : ''}
         <div class="clip-scores">
           <label>HOOK<input type="number" min="1" max="10" value="${cl.hook}" onchange="updateClipScore(${i},'hook',this.value)"></label>
           <label>PACE<input type="number" min="1" max="10" value="${cl.pacing}" onchange="updateClipScore(${i},'pacing',this.value)"></label>
@@ -830,10 +898,11 @@
           <button class="mini-btn" style="flex:1;" onclick="grabThumb(${cl.start_sec})">THUMB</button>
           <button class="mini-btn mic" style="flex:1;" onclick="useClip(${cl.start_sec},${cl.end_sec});exportClip(false)">EXPORT MP4</button>
         </div>
-      </div>`).join('') || '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Upload a video to run Viral Clip Radar.</div>';
+      </div>`).join('') || '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Upload a video to run Viral Clip Radar (scans up to 15 min).</div>';
   }
 
-  // ---- STUDIO: GROWTH & TRENDS ----
+  // ---- STUDIO: GROWTH, TRENDS & YT KEYWORD MINER ----
+  let minedKeywords = [];
   window.loadTrends = () => {
     if (!hasNative) return;
     document.getElementById('trendList').textContent = 'Fetching live Google Trends...';
@@ -847,6 +916,28 @@
       `<div style="padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.12);display:flex;justify-content:space-between;gap:8px;">
         <span><b>#${it.rank}</b> ${esc(it.topic)}</span><span style="color:#10b981;white-space:nowrap;">${esc(it.traffic)}</span></div>`
     ).join('') || 'No topics returned.';
+  };
+  window.mineYtKeywords = () => {
+    if (!hasNative) return;
+    const q = document.getElementById('ytKwQuery').value.trim();
+    if (!q) { showToast('Enter a niche or seed keyword first.'); return; }
+    document.getElementById('ytKwChips').textContent = 'Mining YouTube Autocomplete...';
+    UltronNative.fetchYouTubeKeywords(q, document.getElementById('trendGeo').value);
+  };
+  window.onYtKeywordsLoaded = jsonStr => {
+    const data = JSON.parse(jsonStr);
+    if (!data.ok) { document.getElementById('ytKwChips').textContent = data.error || 'Offline.'; return; }
+    minedKeywords = data.keywords || [];
+    document.getElementById('ytKwChips').innerHTML = minedKeywords.map(k =>
+      `<button class="chip" onclick="addYtTag('${escAttr(k)}')">+ ${esc(k)}</button>`
+    ).join('') || 'No suggestions found.';
+  };
+  window.addYtTag = kw => {
+    const el = document.getElementById('ytTags');
+    const cur = el.value.split(',').map(s => s.trim()).filter(Boolean);
+    if (!cur.some(x => x.toLowerCase() === kw.toLowerCase())) cur.push(kw);
+    el.value = cur.join(', ');
+    showToast('Added tag: ' + kw);
   };
   window.scoreYouTube = () => {
     if (!hasNative) return;
@@ -874,7 +965,10 @@
   window.aiOptimizeYouTube = () => {
     if (!hasNative) return;
     document.getElementById('ytAiBox').textContent = 'Generating AI titles, hook, description & clip plan...';
-    const summary = trendTopics.slice(0, 8).map(t => `${t.rank}. ${t.topic} (${t.traffic})`).join('\n');
+    const summary = [
+      trendTopics.slice(0, 8).map(t => `${t.rank}. ${t.topic} (${t.traffic})`).join('\n'),
+      minedKeywords.length ? ('YouTube Autocomplete Keywords:\n' + minedKeywords.slice(0, 12).join(', ')) : ''
+    ].filter(Boolean).join('\n\n');
     UltronNative.aiYouTubeOptimize(
       document.getElementById('ytTitle').value,
       document.getElementById('ytDesc').value,
@@ -896,14 +990,13 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v4.0.0:\n' +
-        '• STUDIO → DOCS: file/code editor + AI rewrite\n' +
-        '• STUDIO → PHOTO: crop, filters, text overlay, save JPEG\n' +
-        '• STUDIO → VIDEO: lossless MP4 clipper, M4A audio & clip ranking\n' +
-        '• STUDIO → GROWTH: live Google Trends + YouTube 0–100 score + AI optimizer\n' +
-        '• AUTO: torch, battery, volume, apps, bg reminders (inline EDIT)\n' +
-        '• RAG: semantic vector memory (inline EDIT) + AES-256-GCM backups\n' +
-        '• Chat commands: battery, torch on/off, remind me in 5m ..., open <app>, search <q>, camera, STOP_ALL', 'HELP', false);
+        'PROJECT ULTRON v6.0.0:\n' +
+        '• OWNER VOICE LOCK: 20-dim voiceprint gate; OFF/Clear needs Fingerprint or PIN\n' +
+        '• HINGLISH OFFLINE: battery batao, torch chalu/band karo, kholo youtube, volume badhao/kam karo, yaad rakho k = v\n' +
+        '• STUDIO → VIDEO: 15m Radar (60% audio + 40% scene cuts) + Single .ZIP Upload Kit\n' +
+        '• STUDIO → GROWTH: Google Trends + YouTube Keyword Miner + 0–100 score + AI optimizer\n' +
+        '• RAG: 128-dim word+trigram search + AI digest compression + 16-fact cluster graph\n' +
+        '• AUTO: torch, battery, volume, apps, bg reminders (inline EDIT), STOP_ALL', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
@@ -927,7 +1020,7 @@
     if (hasNative) UltronNative.queryAsync(text);
   };
 
-  // ---- RAG MEMORY (INLINE EDITABLE) ----
+  // ---- RAG MEMORY (128-DIM, AI COMPRESS & CLUSTER GRAPH) ----
   let currentWs = 'all';
   window.setWs = (ws, btn) => {
     currentWs = ws;
@@ -945,8 +1038,12 @@
   };
   window.compressMemNow = () => {
     if (!hasNative) return;
-    showToast(UltronNative.compressMemories(8));
-    loadMemories();
+    if (typeof UltronNative.aiCompressMemories === 'function') {
+      UltronNative.aiCompressMemories(8);
+    } else {
+      showToast(UltronNative.compressMemories(8));
+      loadMemories();
+    }
   };
   window.toggleGraph = () => {
     const cv = document.getElementById('graphCanvas');
@@ -959,25 +1056,39 @@
     const data = JSON.parse(UltronNative.getFactsGraph());
     const cv = document.getElementById('graphCanvas'), c = cv.getContext('2d');
     c.clearRect(0, 0, cv.width, cv.height);
-    const facts = (data.facts || []).slice(0, 8);
-    if (!facts.length) {
+    const facts = (data.facts || []).slice(0, 16);
+    const wsEntries = Object.entries(data.workspaces || {}).slice(0, 6);
+    if (!facts.length && !wsEntries.length) {
       c.fillStyle = '#94a3b8'; c.font = '11px monospace'; c.textAlign = 'center';
-      c.fillText('Use /remember key = value to build your graph', cv.width / 2, cv.height / 2);
+      c.fillText('Save notes or /remember k = v to build your graph', cv.width / 2, cv.height / 2);
       return;
     }
     const cxG = cv.width / 2, cyG = cv.height / 2;
-    c.fillStyle = '#ef4444'; c.beginPath(); c.arc(cxG, cyG, 10, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#fff'; c.font = 'bold 9px monospace'; c.textAlign = 'center'; c.fillText('YOU', cxG, cyG + 3);
+    // Inner ring: workspace clusters
+    wsEntries.forEach(([ws, cnt], i) => {
+      const a = (i / Math.max(1, wsEntries.length)) * Math.PI * 2 - Math.PI / 2;
+      const wx = cxG + Math.cos(a) * 52, wy = cyG + Math.sin(a) * 34;
+      c.strokeStyle = 'rgba(16,185,129,0.45)'; c.lineWidth = 1.2;
+      c.beginPath(); c.moveTo(cxG, cyG); c.lineTo(wx, wy); c.stroke();
+      c.fillStyle = '#064e3b'; c.strokeStyle = '#10b981';
+      c.beginPath(); c.arc(wx, wy, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#a7f3d0'; c.font = 'bold 8px monospace'; c.textAlign = 'center';
+      c.fillText(String(ws).slice(0, 6) + '(' + cnt + ')', wx, wy + 18);
+    });
+    // Outer ring: up to 16 facts
     facts.forEach((f, i) => {
       const a = (i / facts.length) * Math.PI * 2 - Math.PI / 2;
-      const nx = cxG + Math.cos(a) * 112, ny = cyG + Math.sin(a) * 48;
-      c.strokeStyle = 'rgba(239,68,68,0.45)'; c.lineWidth = 1.2;
+      const nx = cxG + Math.cos(a) * 138, ny = cyG + Math.sin(a) * 70;
+      c.strokeStyle = 'rgba(239,68,68,0.38)'; c.lineWidth = 1.0;
       c.beginPath(); c.moveTo(cxG, cyG); c.lineTo(nx, ny); c.stroke();
       c.fillStyle = '#0f172a'; c.strokeStyle = '#f87171';
-      c.beginPath(); c.arc(nx, ny, 7, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.fillStyle = '#e2e8f0'; c.font = '9px monospace';
-      c.fillText((f.subject + ': ' + f.object).slice(0, 18), nx, ny + 18);
+      c.beginPath(); c.arc(nx, ny, 5.5, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#e2e8f0'; c.font = '8px monospace'; c.textAlign = 'center';
+      c.fillText((f.subject + ':' + f.object).slice(0, 14), nx, ny + 14);
     });
+    // Center node
+    c.fillStyle = '#ef4444'; c.beginPath(); c.arc(cxG, cyG, 11, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.font = 'bold 9px monospace'; c.textAlign = 'center'; c.fillText('YOU', cxG, cyG + 3);
   }
   window.editMem = (id, oldTxt) => {
     const next = prompt('Edit memory note:', oldTxt);
@@ -1039,9 +1150,73 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v5.0 PRO');
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.0 PRO'));
+    syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
     if (cfg.hasPin && !cfg.unlocked) document.getElementById('lockOverlay').classList.add('open');
   }
+  function syncVoiceLockUi(enabled, hasPrint, thr) {
+    const pEl = document.getElementById('vlPrintStatus');
+    const bEl = document.getElementById('vlLockBadge');
+    const sl = document.getElementById('vlThrSlider');
+    const lbl = document.getElementById('vlThrLabel');
+    if (pEl) { pEl.textContent = hasPrint ? 'Voiceprint: Enrolled ✓' : 'Voiceprint: Not enrolled'; pEl.style.color = hasPrint ? '#10b981' : '#94a3b8'; }
+    if (bEl) { bEl.textContent = enabled ? 'LOCK: ON 🔒' : 'LOCK: OFF'; bEl.style.color = enabled ? '#10b981' : '#94a3b8'; }
+    if (sl && thr) { sl.value = thr; if (lbl) lbl.textContent = thr + '%'; }
+  }
+  let pendingVoiceGateAction = 'disable';
+  window.enrollOwnerVoice = () => { if (hasNative) UltronNative.enrollOwnerVoice(); };
+  window.turnOnVoiceLock = () => {
+    if (!hasNative) return;
+    const r = JSON.parse(UltronNative.enableVoiceLock());
+    if (r.ok) { showToast('Owner Voice Lock ENABLED!'); loadSettings(); }
+    else showToast(r.error || 'Enroll voiceprint first.');
+  };
+  window.updateVoiceThr = val => {
+    document.getElementById('vlThrLabel').textContent = val + '%';
+    if (hasNative) UltronNative.setVoiceLockThreshold(parseFloat(val));
+  };
+  window.openVoiceAuthGate = action => {
+    pendingVoiceGateAction = action;
+    document.getElementById('voiceAuthTitle').textContent =
+      action === 'clear' ? 'AUTH TO CLEAR VOICEPRINT' : 'AUTH TO DISABLE VOICE LOCK';
+    document.getElementById('voiceGatePin').value = '';
+    document.getElementById('voiceGateErr').textContent = '';
+    document.getElementById('voiceAuthOverlay').style.display = 'flex';
+  };
+  window.closeVoiceAuthGate = () => {
+    document.getElementById('voiceAuthOverlay').style.display = 'none';
+  };
+  window.verifyVoiceGateBio = () => {
+    if (!hasNative) return;
+    window.closeVoiceAuthGate();
+    if (pendingVoiceGateAction === 'clear') UltronNative.requestClearVoiceprintWithBio();
+    else UltronNative.requestDisableVoiceLockWithBio();
+  };
+  window.verifyVoiceGatePin = () => {
+    if (!hasNative) return;
+    const pin = document.getElementById('voiceGatePin').value;
+    const raw = pendingVoiceGateAction === 'clear'
+      ? UltronNative.clearVoiceprintWithPin(pin)
+      : UltronNative.disableVoiceLockWithPin(pin);
+    const r = JSON.parse(raw);
+    if (r.ok) {
+      window.closeVoiceAuthGate();
+      showToast(pendingVoiceGateAction === 'clear' ? 'Voiceprint cleared.' : 'Owner Voice Lock turned OFF.');
+      loadSettings();
+    } else {
+      document.getElementById('voiceGateErr').textContent = r.error || 'Verification failed.';
+    }
+  };
+  window.onVoiceEnrolled = jsonStr => {
+    const r = JSON.parse(jsonStr);
+    showToast(r.ok ? r.message : (r.error || 'Enrollment failed.'));
+    loadSettings();
+  };
+  window.onVoiceLockChanged = jsonStr => {
+    const r = JSON.parse(jsonStr);
+    syncVoiceLockUi(!!r.enabled, !!r.hasVoiceprint);
+    loadSettings();
+  };
   window.saveSettings = () => {
     if (!hasNative) return;
     UltronNative.saveConfig(
@@ -1057,7 +1232,11 @@
   };
   window.clearKey = () => { if (hasNative) { UltronNative.clearGeminiKey(); loadSettings(); showToast('Saved keys removed.'); } };
   window.savePin = () => { if (!hasNative) return; const r = JSON.parse(UltronNative.setPin(document.getElementById('newPinInput').value.trim())); document.getElementById('newPinInput').value = ''; showToast(r.ok ? 'PIN lock enabled.' : r.error); };
-  window.disablePin = () => { if (hasNative) { UltronNative.removePin(); showToast('PIN lock disabled.'); } };
+  window.disablePin = () => {
+    if (!hasNative) return;
+    const r = JSON.parse(UltronNative.removePin());
+    showToast(r.ok ? 'PIN lock disabled.' : (r.error || 'Cannot remove PIN right now.'));
+  };
   window.exportBackup = () => { if (hasNative) UltronNative.startEncryptedExport(document.getElementById('bkPass').value); };
   window.importBackup = () => { if (hasNative) UltronNative.startEncryptedImport(document.getElementById('bkPass').value); };
 
@@ -1066,7 +1245,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v5.0.0 Pro online, Boss!\nAdded: Viral Clip Radar (audio peaks), One-Flow Clip→Thumb→SEO Kit, Home Screen Widget & Quick Settings Tile, EN-IN/Hindi/Hinglish mode, Daily Creator Briefing, Memory Workspaces + Graph, & QR/Token Backend Pairing.', 'ULTRON // v5.0.0', false);
+  addMsg('bot', 'Project Ultron v6.0.0 online, Boss!\nNEW:\n• Owner-Only Voice Lock (20-dim voiceprint; OFF/Clear needs Fingerprint or PIN)\n• Offline Hindi/Hinglish commands (battery batao, torch chalu/band karo, kholo youtube, yaad rakho)\n• Video Radar up to 15 min (60% audio + 40% scene cuts) + Single .ZIP Upload Kit\n• Live YouTube Search Autocomplete Keyword Miner\n• 128-dim word+trigram RAG + AI semantic compression + 16-fact cluster graph', 'ULTRON // v6.0.0', false);
 })();
 </script>
 </body>

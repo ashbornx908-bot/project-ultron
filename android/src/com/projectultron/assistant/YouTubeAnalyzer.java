@@ -84,6 +84,45 @@ public final class YouTubeAnalyzer {
         }
     }
 
+    /**
+     * Live YouTube Search Autocomplete Keyword Miner (v6.0.0).
+     * Queries public YouTube suggest endpoint to see what viewers actually search right now.
+     */
+    public static String fetchYouTubeSuggestionsJson(String query, String geo) {
+        String q = query == null ? "" : query.trim();
+        String gl = (geo == null || geo.trim().isEmpty()) ? "IN" : geo.trim().toUpperCase(Locale.ROOT);
+        if (q.isEmpty()) return "{\"ok\":false,\"error\":\"Enter a niche or keyword first.\"}";
+        try {
+            String enc = java.net.URLEncoder.encode(q, "UTF-8");
+            String urlStr = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=en&gl=" + gl + "&q=" + enc;
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", "ProjectUltronAndroid/6.0");
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(8000);
+
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String ln;
+            while ((ln = br.readLine()) != null) sb.append(ln);
+            br.close();
+
+            JSONArray root = new JSONArray(sb.toString());
+            JSONArray suggs = root.length() > 1 ? root.getJSONArray(1) : new JSONArray();
+            return new JSONObject()
+                .put("ok", true)
+                .put("query", q)
+                .put("geo", gl)
+                .put("source", "YouTube Search Autocomplete")
+                .put("keywords", suggs)
+                .toString();
+        } catch (Exception e) {
+            try {
+                return new JSONObject().put("ok", false).put("error", e.getMessage()).toString();
+            } catch (Exception ignored) { return "{\"ok\":false}"; }
+        }
+    }
+
     private static String extractTag(String block, String tag) {
         Matcher m = Pattern.compile("<" + Pattern.quote(tag) + "[^>]*>([\\s\\S]*?)</" + Pattern.quote(tag) + ">").matcher(block);
         if (!m.find()) return "";
