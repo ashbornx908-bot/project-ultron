@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v6.0.0</title>
+<title>Project Ultron v6.1.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -17,6 +17,35 @@
     --text: #f1f5f9;
     --muted: #94a3b8;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  #liveBorderGlow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 950;
+    opacity: 0; transition: opacity 0.25s ease;
+    border: 2.5px solid #ff2244;
+    box-shadow:
+      inset 0 0 18px rgba(255, 24, 56, 0.85),
+      inset 0 0 42px rgba(239, 35, 60, 0.45),
+      0 0 18px rgba(255, 24, 56, 0.55);
+  }
+  #liveBorderGlow.on {
+    opacity: 1;
+    animation: neonRedPulse 1.35s ease-in-out infinite;
+  }
+  @keyframes neonRedPulse {
+    0%, 100% {
+      border-color: #ff2244;
+      box-shadow:
+        inset 0 0 14px rgba(255, 24, 56, 0.72),
+        inset 0 0 34px rgba(239, 35, 60, 0.35),
+        0 0 14px rgba(255, 24, 56, 0.45);
+    }
+    50% {
+      border-color: #ff6b81;
+      box-shadow:
+        inset 0 0 24px rgba(255, 36, 66, 0.98),
+        inset 0 0 58px rgba(239, 35, 60, 0.62),
+        0 0 24px rgba(255, 36, 66, 0.75);
+    }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -142,6 +171,7 @@
 </head>
 <body>
 
+<div id="liveBorderGlow"></div>
 <div id="toast" class="toast"></div>
 
 <div id="lockOverlay">
@@ -169,7 +199,7 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v6.0 PRO</span>
+      <span class="mode-pill" id="modePill">v6.1 PRO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -180,9 +210,10 @@
       <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">VOICE LOCK · AGENT · STUDIO · GROWTH</div>
+        <div class="state-sub" id="stateSub">VOICE LOCK · CONTACTS · READ SCREEN</div>
         <div class="orb-actions">
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
+          <button class="mini-btn" onclick="readScreenNow(4)">READ</button>
           <button class="mini-btn" onclick="silenceVoice()">STOP TTS</button>
           <button class="mini-btn" onclick="openCam()">SCAN</button>
         </div>
@@ -190,6 +221,7 @@
     </div>
     <div class="messages" id="messages"></div>
     <div class="chips">
+      <button class="chip" onclick="quickCmd('read screen')">read screen</button>
       <button class="chip" onclick="quickCmd('battery batao')">battery batao</button>
       <button class="chip" onclick="quickCmd('torch chalu karo')">torch chalu</button>
       <button class="chip" onclick="goStudio('video')">clip video</button>
@@ -197,7 +229,7 @@
       <button class="chip" onclick="quickCmd('help')">help</button>
     </div>
     <div class="composer">
-      <input id="chatInput" type="text" placeholder="Ask anything or tap MIC..." autocomplete="off">
+      <input id="chatInput" type="text" placeholder="Ask, 'call Rahul', 'read screen' or tap MIC..." autocomplete="off">
       <button class="send-btn" onclick="sendChat()">SEND</button>
     </div>
   </section>
@@ -212,11 +244,30 @@
         <button class="tile" onclick="doVol(false)">VOL -</button>
         <button class="tile" onclick="doVol(true)">VOL +</button>
         <button class="tile" onclick="doMute()">MUTE</button>
-        <button class="tile" onclick="openCam()">HD SCAN</button>
+        <button class="tile" onclick="readScreenNow(4)">SCREEN</button>
         <button class="tile" onclick="doSettings('wifi')">WI-FI</button>
         <button class="tile" onclick="doSettings('bluetooth')">BT</button>
       </div>
       <div class="card" id="statusCard">Tap BATTERY to load live device telemetry.</div>
+
+      <div class="section-title">READ SCREEN &amp; NEON RED LIVE GLOW</div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:6px;">
+          <span id="screenSvcStatus" style="color:#94a3b8;">Accessibility Service: OFF</span>
+          <span id="glowBadge" style="color:#10b981;font-weight:700;">NEON GLOW: ON</span>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="secondary-btn" onclick="openScreenService()">ENABLE READ SCREEN</button>
+          <button class="primary-btn" onclick="readScreenNow(4)">READ SCREEN (4s)</button>
+        </div>
+        <div class="toggle-row">
+          <span>Neon Red Border Glow When Live</span>
+          <input id="cfgLiveGlow" type="checkbox" checked onchange="toggleLiveGlow(this.checked)">
+        </div>
+        <div style="font-size:9px;color:#64748b;line-height:1.35;">
+          Read-only: skips password fields and never taps/types. For sideloaded APKs on Android 13+, tap App Info → ⋮ → Allow restricted settings before enabling Accessibility. No Accessibility needed if you just Share a screenshot to Ultron!
+        </div>
+      </div>
 
       <div class="section-title">BACKGROUND OS REMINDERS (INLINE EDITABLE)</div>
       <div class="card">
@@ -545,11 +596,70 @@
   window.pState = pState;
 
   const MODES = {
-    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'VOICE LOCK · AGENT · STUDIO · GROWTH' },
+    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'VOICE LOCK · CONTACTS · READ SCREEN' },
     listening: { speed: 0.04,  pulse: 0.13, color: [248,113,113], sub: 'LISTENING · SPEAK NOW' },
     thinking:  { speed: 0.085, pulse: 0.13, color: [245,158,11],  sub: 'AGENT LOOP & POLICY CHECK' },
     speaking:  { speed: 0.06,  pulse: 0.18, color: [239,68,68],   sub: 'STREAMING TTS · TAP STOP TTS' },
     alert:     { speed: 0.10,  pulse: 0.22, color: [220,38,38],   sub: 'STOP_ALL ENGAGED' }
+  };
+
+  let liveGlowPref = true;
+  let screenGlowLive = false;
+  function updateLiveGlowVisual() {
+    const el = document.getElementById('liveBorderGlow');
+    const isLive = liveGlowPref && (screenGlowLive || currentState !== 'idle');
+    if (el) el.classList.toggle('on', isLive);
+    if (hasNative && typeof UltronNative.setGlowState === 'function') {
+      UltronNative.setGlowState(isLive);
+    }
+  }
+  window.onLiveGlowChanged = live => {
+    screenGlowLive = !!live;
+    updateLiveGlowVisual();
+  };
+  window.readScreenNow = delaySec => {
+    if (!hasNative) return;
+    UltronNative.readScreen(delaySec !== undefined ? delaySec : 4);
+  };
+  window.openScreenService = () => {
+    if (hasNative) showToast(UltronNative.openAccessibilitySettings());
+  };
+  window.toggleLiveGlow = checked => {
+    liveGlowPref = !!checked;
+    const b = document.getElementById('glowBadge');
+    if (b) { b.textContent = liveGlowPref ? 'NEON GLOW: ON' : 'NEON GLOW: OFF'; b.style.color = liveGlowPref ? '#10b981' : '#94a3b8'; }
+    if (hasNative && typeof UltronNative.setLiveGlowEnabled === 'function') {
+      UltronNative.setLiveGlowEnabled(liveGlowPref);
+    }
+    updateLiveGlowVisual();
+  };
+  window.onContactChoices = jsonStr => {
+    try {
+      const data = JSON.parse(jsonStr);
+      const box = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'msg bot';
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = 'CONTACTS // SELECT ' + (data.kind === 'sms' ? 'SMS' : 'CALL');
+      div.appendChild(tag);
+      (data.contacts || []).forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'secondary-btn';
+        btn.style.marginTop = '5px';
+        btn.style.marginBottom = '0';
+        btn.style.textAlign = 'left';
+        btn.textContent = `${c.name} · ${c.number} (${c.type || 'Phone'})`;
+        btn.onclick = () => {
+          if (!hasNative) return;
+          if (data.kind === 'sms') UltronNative.smsNumber(c.number, data.smsBody || '');
+          else UltronNative.dialNumber(c.number);
+        };
+        div.appendChild(btn);
+      });
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    } catch {}
   };
 
   function showToast(msg) {
@@ -563,6 +673,7 @@
     currentState = MODES[mode] ? mode : 'idle';
     document.getElementById('stateLabel').textContent = currentState.toUpperCase();
     document.getElementById('stateSub').textContent = sub || MODES[currentState].sub;
+    updateLiveGlowVisual();
   };
 
   function drawOrb() {
@@ -606,7 +717,7 @@
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
     document.getElementById('scr-' + name).classList.add('active');
     (btn || document.querySelector(`nav button[data-nav="${name}"]`)).classList.add('active');
-    if (name === 'auto') { loadReminders(); renderApprovals(); if (!allApps.length) loadApps(); }
+    if (name === 'auto') { loadSettings(); loadReminders(); renderApprovals(); if (!allApps.length) loadApps(); }
     if (name === 'memory') loadMemories();
     if (name === 'settings') { loadSettings(); loadAudit(); }
   };
@@ -990,13 +1101,14 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v6.0.0:\n' +
+        'PROJECT ULTRON v6.1.0:\n' +
+        '• CONTACTS CALL/SMS: "call Rahul", "Rahul ko call karo", "sms Mom hi" (opens dialer/SMS to confirm)\n' +
+        '• READ SCREEN + NEON RED GLOW: "read screen", "screen padho", or Share any screenshot to Ultron\n' +
         '• OWNER VOICE LOCK: 20-dim voiceprint gate; OFF/Clear needs Fingerprint or PIN\n' +
         '• HINGLISH OFFLINE: battery batao, torch chalu/band karo, kholo youtube, volume badhao/kam karo, yaad rakho k = v\n' +
         '• STUDIO → VIDEO: 15m Radar (60% audio + 40% scene cuts) + Single .ZIP Upload Kit\n' +
         '• STUDIO → GROWTH: Google Trends + YouTube Keyword Miner + 0–100 score + AI optimizer\n' +
-        '• RAG: 128-dim word+trigram search + AI digest compression + 16-fact cluster graph\n' +
-        '• AUTO: torch, battery, volume, apps, bg reminders (inline EDIT), STOP_ALL', 'HELP', false);
+        '• RAG: 128-dim word+trigram search + AI digest compression + 16-fact cluster graph', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
@@ -1150,8 +1262,18 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.0 PRO'));
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.1 PRO'));
     syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
+    liveGlowPref = cfg.liveGlowEnabled !== false;
+    const gChk = document.getElementById('cfgLiveGlow');
+    if (gChk) gChk.checked = liveGlowPref;
+    const gB = document.getElementById('glowBadge');
+    if (gB) { gB.textContent = liveGlowPref ? 'NEON GLOW: ON' : 'NEON GLOW: OFF'; gB.style.color = liveGlowPref ? '#10b981' : '#94a3b8'; }
+    const sEl = document.getElementById('screenSvcStatus');
+    if (sEl) {
+      sEl.textContent = cfg.screenServiceEnabled ? 'Accessibility Service: ACTIVE ✓' : 'Accessibility Service: OFF';
+      sEl.style.color = cfg.screenServiceEnabled ? '#10b981' : '#94a3b8';
+    }
     if (cfg.hasPin && !cfg.unlocked) document.getElementById('lockOverlay').classList.add('open');
   }
   function syncVoiceLockUi(enabled, hasPrint, thr) {
@@ -1245,7 +1367,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v6.0.0 online, Boss!\nNEW:\n• Owner-Only Voice Lock (20-dim voiceprint; OFF/Clear needs Fingerprint or PIN)\n• Offline Hindi/Hinglish commands (battery batao, torch chalu/band karo, kholo youtube, yaad rakho)\n• Video Radar up to 15 min (60% audio + 40% scene cuts) + Single .ZIP Upload Kit\n• Live YouTube Search Autocomplete Keyword Miner\n• 128-dim word+trigram RAG + AI semantic compression + 16-fact cluster graph', 'ULTRON // v6.0.0', false);
+  addMsg('bot', 'Project Ultron v6.1.0 online, Boss!\nNEW:\n• Call & SMS by Contact Name ("call Rahul", "Rahul ko call karo", "sms Mom hi" — picker if multiple match)\n• Read Screen (opt-in read-only Accessibility Service or Share screenshot)\n• Neon Red Live Border Glow around all 4 screen edges whenever Ultron is listening, thinking, speaking, or reading your screen!', 'ULTRON // v6.1.0', false);
 })();
 </script>
 </body>

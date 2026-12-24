@@ -343,6 +343,72 @@ public class AutomationEngine {
         }
     }
 
+    /**
+     * Read-only contact search by name (requires READ_CONTACTS runtime permission).
+     * Returns up to 5 deduplicated matches ranked: exact -> prefix -> contains.
+     */
+    public JSONArray lookupContacts(String query) {
+        JSONArray results = new JSONArray();
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return results;
+
+        java.util.List<JSONObject> exact = new java.util.ArrayList<>();
+        java.util.List<JSONObject> prefix = new java.util.ArrayList<>();
+        java.util.List<JSONObject> partial = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        String[] projection = new String[]{
+            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+            android.provider.ContactsContract.CommonDataKinds.Phone.TYPE
+        };
+        android.database.Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+                new String[]{"%" + q + "%"},
+                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            );
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String name = c.getString(0);
+                    String num = c.getString(1);
+                    int type = c.getInt(2);
+                    if (name == null || num == null) continue;
+                    String cleanNum = num.replaceAll("[^0-9+*#]", "");
+                    if (cleanNum.isEmpty()) continue;
+                    String key = name.toLowerCase(Locale.ROOT) + "|" + cleanNum;
+                    if (!seen.add(key)) continue;
+
+                    String typeLabel = String.valueOf(
+                        android.provider.ContactsContract.CommonDataKinds.Phone.getTypeLabel(
+                            ctx.getResources(), type, "Phone"
+                        )
+                    );
+                    JSONObject item = new JSONObject()
+                        .put("name", name)
+                        .put("number", num.trim())
+                        .put("type", typeLabel);
+
+                    String nLow = name.trim().toLowerCase(Locale.ROOT);
+                    if (nLow.equals(q)) exact.add(item);
+                    else if (nLow.startsWith(q)) prefix.add(item);
+                    else partial.add(item);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+
+        for (JSONObject o : exact) { if (results.length() < 5) results.put(o); }
+        for (JSONObject o : prefix) { if (results.length() < 5) results.put(o); }
+        for (JSONObject o : partial) { if (results.length() < 5) results.put(o); }
+        return results;
+    }
+
     public String openMapsNavigation(String destination) {
         try {
             String q = URLEncoder.encode(destination, "UTF-8");

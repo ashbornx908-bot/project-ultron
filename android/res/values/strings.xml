@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Project Ultron</string>
+    <string name="screen_service_desc">Read-only assistant mode: when you explicitly tap Read Screen (or ask Ultron to read the screen), reads visible non-password text and displays a glowing neon red border while live. Never taps, types, or logs passwords.</string>
 </resources>
