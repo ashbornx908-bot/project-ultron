@@ -28,6 +28,9 @@ venv/
 *.egg-info/
 dist/
 build/
+android/build/
+android/dist/
+*.keystore
 
 # OS / Editor
 .DS_Store

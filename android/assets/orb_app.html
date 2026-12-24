@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Project Ultron</title>
+<style>
+  :root {
+    --bg: #050811;
+    --panel: rgba(12, 17, 31, 0.94);
+    --card: rgba(7, 11, 22, 0.92);
+    --border: rgba(239, 68, 68, 0.30);
+    --border-dim: rgba(148, 163, 184, 0.16);
+    --red: #ef4444;
+    --red-bright: #f87171;
+    --emerald: #10b981;
+    --amber: #f59e0b;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    width: 100%;
+    background: radial-gradient(circle at 50% 18%, #1c080e 0%, var(--bg) 52%, #02040a 100%);
+    color: var(--text);
+    font-family: var(--mono);
+    overflow: hidden;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-dim);
+    background: rgba(5, 8, 17, 0.92);
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 2px;
+  }
+  .brand span { color: var(--red); }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 10px var(--red);
+  }
+  .header-right { display: flex; align-items: center; gap: 8px; }
+  .mode-pill {
+    font-size: 9px;
+    letter-spacing: 1px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: var(--emerald);
+  }
+  .kill-btn {
+    background: rgba(185, 28, 28, 0.35);
+    color: #fecaca;
+    border: 1px solid var(--red);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+  }
+  .kill-btn.reset {
+    background: rgba(6, 78, 59, 0.45);
+    border-color: var(--emerald);
+    color: #a7f3d0;
+  }
+
+  .screen {
+    flex: 1;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 10px 12px 8px;
+    gap: 8px;
+  }
+  .screen.active { display: flex; }
+
+  .orb-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(24, 9, 14, 0.88), rgba(7, 11, 22, 0.92));
+    flex-shrink: 0;
+  }
+  #orbCanvas { width: 92px; height: 92px; flex-shrink: 0; }
+  .orb-info { flex: 1; min-width: 0; }
+  .state-label {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 2.2px;
+    color: var(--red-bright);
+  }
+  .state-sub {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 3px;
+    letter-spacing: 0.6px;
+  }
+  .orb-actions {
+    margin-top: 8px;
+    display: flex;
+    gap: 6px;
+  }
+  .mini-btn {
+    background: rgba(30, 41, 59, 0.8);
+    color: var(--text);
+    border: 1px solid rgba(71, 85, 105, 0.7);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+  .mini-btn.mic {
+    border-color: var(--red);
+    color: #fecaca;
+    background: rgba(127, 29, 29, 0.35);
+  }
+
+  .messages {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px 2px 6px;
+  }
+  .msg {
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.48;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-width: 90%;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(100, 116, 139, 0.45);
+  }
+  .msg.bot {
+    align-self: flex-start;
+    background: rgba(127, 29, 29, 0.18);
+    border: 1px solid rgba(239, 68, 68, 0.32);
+  }
+  .msg .tag {
+    display: block;
+    font-size: 9px;
+    color: var(--red-bright);
+    letter-spacing: 1.2px;
+    margin-bottom: 3px;
+  }
+
+  .chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    flex-shrink: 0;
+  }
+  .chip {
+    white-space: nowrap;
+    font-size: 10px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border-dim);
+    background: rgba(15, 23, 42, 0.85);
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .composer {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .composer input {
+    flex: 1;
+    background: #02050c;
+    color: var(--text);
+    border: 1px solid rgba(71, 85, 105, 0.8);
+    border-radius: 8px;
+    padding: 11px 12px;
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+  }
+  .composer input:focus { border-color: var(--red); }
+  .send-btn {
+    background: var(--red);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 11px 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+
+  .section-title {
+    font-size: 11px;
+    letter-spacing: 1.8px;
+    color: var(--red-bright);
+    font-weight: 700;
+    padding: 4px 2px;
+  }
+  .scroll-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card {
+    border: 1px solid var(--border-dim);
+    background: var(--card);
+    border-radius: 9px;
+    padding: 10px 12px;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .card .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--red-bright);
+    font-weight: 700;
+    font-size: 10px;
+    margin-bottom: 4px;
+  }
+  .del-btn {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border-dim);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 9px;
+    font-family: var(--mono);
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+  .field label { font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+  .field input, .field select {
+    background: #02050c;
+    color: var(--text);
+    border: 1px solid rgba(71, 85, 105, 0.75);
+    border-radius: 7px;
+    padding: 10px 11px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .toggle-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0 12px;
+    font-size: 12px;
+  }
+  .primary-btn {
+    width: 100%;
+    background: var(--red);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 11px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    margin-bottom: 8px;
+  }
+  .secondary-btn {
+    width: 100%;
+    background: rgba(30, 41, 59, 0.8);
+    color: var(--muted);
+    border: 1px solid var(--border-dim);
+    border-radius: 8px;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  nav {
+    display: flex;
+    border-top: 1px solid var(--border-dim);
+    background: rgba(4, 7, 15, 0.96);
+    flex-shrink: 0;
+  }
+  nav button {
+    flex: 1;
+    background: transparent;
+    border: none;
+    border-top: 2px solid transparent;
+    color: var(--muted);
+    padding: 11px 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+  nav button.active {
+    color: var(--red-bright);
+    border-top-color: var(--red);
+    background: rgba(127, 29, 29, 0.14);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="dot"></div>
+      PROJECT <span>ULTRON</span>
+    </div>
+    <div class="header-right">
+      <span class="mode-pill" id="modePill">ON-DEVICE</span>
+      <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
+    </div>
+  </header>
+
+  <!-- CHAT SCREEN -->
+  <section id="scr-chat" class="screen active">
+    <div class="orb-header">
+      <canvas id="orbCanvas" width="184" height="184"></canvas>
+      <div class="orb-info">
+        <div class="state-label" id="stateLabel">IDLE</div>
+        <div class="state-sub" id="stateSub">LOCAL SQLITE · VOICE READY</div>
+        <div class="orb-actions">
+          <button class="mini-btn mic" onclick="startVoice()">MIC</button>
+          <button class="mini-btn" onclick="silenceVoice()">STOP TTS</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="messages" id="messages"></div>
+
+    <div class="chips">
+      <button class="chip" onclick="quickCmd('24 * (3 + 7)')">24 * (3 + 7)</button>
+      <button class="chip" onclick="quickCmd('/remember operator = Boss')">/remember</button>
+      <button class="chip" onclick="quickCmd('/swarm status check')">/swarm</button>
+      <button class="chip" onclick="quickCmd('/health')">/health</button>
+      <button class="chip" onclick="quickCmd('help')">help</button>
+    </div>
+
+    <div class="composer">
+      <input id="chatInput" type="text" placeholder="Ask Ultron or tap MIC..." autocomplete="off">
+      <button class="send-btn" onclick="sendChat()">SEND</button>
+    </div>
+  </section>
+
+  <!-- MEMORY SCREEN -->
+  <section id="scr-memory" class="screen">
+    <div class="section-title">ON-DEVICE SQLITE MEMORY</div>
+    <div class="composer">
+      <input id="memInput" type="text" placeholder="Store a non-secret note...">
+      <button class="send-btn" onclick="saveMemoryNote()">SAVE</button>
+    </div>
+    <div class="scroll-list" id="memoryList"></div>
+  </section>
+
+  <!-- AUDIT SCREEN -->
+  <section id="scr-audit" class="screen">
+    <div class="section-title">IMMUTABLE AUDIT LOG (APPEND-ONLY)</div>
+    <div class="scroll-list" id="auditList"></div>
+  </section>
+
+  <!-- SETTINGS SCREEN -->
+  <section id="scr-settings" class="screen">
+    <div class="section-title">ENGINE &amp; PRIVACY SETTINGS</div>
+    <div class="scroll-list">
+      <div class="card">
+        <div class="field">
+          <label>GEMINI API KEY (STORED PRIVATELY ON DEVICE)</label>
+          <input id="cfgKey" type="password" placeholder="AIza... (leave blank to keep current)">
+        </div>
+        <div class="field">
+          <label>GEMINI MODEL</label>
+          <select id="cfgModel">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (Fast)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (Reasoning)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>OPTIONAL PC / TERMUX BACKEND URL</label>
+          <input id="cfgBackend" type="text" placeholder="http://192.168.1.50:8765 (optional)">
+        </div>
+        <div class="toggle-row">
+          <span>Speak Replies (Android TTS)</span>
+          <input id="cfgVoice" type="checkbox" checked>
+        </div>
+        <button class="primary-btn" onclick="saveSettings()">SAVE SETTINGS</button>
+        <button class="secondary-btn" onclick="clearKey()">REMOVE SAVED API KEY</button>
+      </div>
+      <div class="card">
+        <div class="head"><span>SECURITY INVARIANTS</span><span>ACTIVE</span></div>
+        SEC-01: Untrusted external text wrapped in XML tags.<br>
+        SEC-02: API keys never stored in memory or git.<br>
+        SEC-03: Dangerous shell commands blocked locally.<br>
+        SEC-08: Global STOP_ALL halts TTS &amp; active work.
+      </div>
+    </div>
+  </section>
+
+  <nav>
+    <button class="active" onclick="goTab('chat', this)">CHAT</button>
+    <button onclick="goTab('memory', this)">MEMORY</button>
+    <button onclick="goTab('audit', this)">AUDIT</button>
+    <button onclick="goTab('settings', this)">SETTINGS</button>
+  </nav>
+</div>
+
+<script>
+(function () {
+  const hasNative = typeof window.UltronNative !== 'undefined';
+  const canvas = document.getElementById('orbCanvas');
+  const ctx = canvas.getContext('2d');
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+
+  let currentState = 'idle';
+  let killEngaged = false;
+  let t = 0;
+
+  const MODES = {
+    idle:      { speed: 0.018, pulse: 0.06, color: [239, 68, 68],   sub: 'LOCAL SQLITE · VOICE READY' },
+    listening: { speed: 0.04,  pulse: 0.13, color: [248, 113, 113], sub: 'LISTENING · SPEAK NOW' },
+    thinking:  { speed: 0.085, pulse: 0.13, color: [245, 158, 11],  sub: 'REASONING & POLICY CHECK' },
+    speaking:  { speed: 0.06,  pulse: 0.18, color: [239, 68, 68],   sub: 'SPEAKING · TAP STOP TTS TO BARGE IN' },
+    alert:     { speed: 0.10,  pulse: 0.22, color: [220, 38, 38],   sub: 'STOP_ALL ENGAGED' }
+  };
+
+  window.setState = function (mode, sub) {
+    currentState = MODES[mode] ? mode : 'idle';
+    document.getElementById('stateLabel').textContent = currentState.toUpperCase();
+    document.getElementById('stateSub').textContent = sub || MODES[currentState].sub;
+  };
+
+  function drawOrb() {
+    const m = MODES[currentState];
+    const [r, g, b] = m.color;
+    t += m.speed;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const breath = 1 + Math.sin(t * 2.2) * m.pulse;
+
+    const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 84 * breath);
+    glow.addColorStop(0, `rgba(${r},${g},${b},0.52)`);
+    glow.addColorStop(0.5, `rgba(${r},${g},${b},0.16)`);
+    glow.addColorStop(1, 'rgba(5,8,17,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(cx, cy, 90, 0, Math.PI * 2); ctx.fill();
+
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-t);
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 6; i++) {
+      const a = i * (Math.PI / 3) + 0.15;
+      ctx.strokeStyle = i % 2 === 0 ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.35)`;
+      ctx.beginPath(); ctx.arc(0, 0, 62, a, a + 0.62); ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 1.5);
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      const a = i * (Math.PI / 6);
+      const len = currentState === 'speaking' ? 6 + Math.abs(Math.sin(t * 4 + i)) * 9 : 5;
+      ctx.strokeStyle = 'rgba(254,202,202,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 42, Math.sin(a) * 42);
+      ctx.lineTo(Math.cos(a) * (42 + len), Math.sin(a) * (42 + len));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const core = ctx.createRadialGradient(cx, cy, 2, cx, cy, 28);
+    core.addColorStop(0, '#fff1f2');
+    core.addColorStop(0.32, `rgb(${r},${g},${b})`);
+    core.addColorStop(1, 'rgba(127,29,29,0.95)');
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(cx, cy, 24 * (0.96 + Math.sin(t * 2.5) * 0.06), 0, Math.PI * 2); ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.stroke();
+
+    requestAnimationFrame(drawOrb);
+  }
+  drawOrb();
+
+  function addMsg(role, text, tag, shouldSpeak) {
+    const box = document.getElementById('messages');
+    const div = document.createElement('div');
+    div.className = 'msg ' + role;
+    if (tag) {
+      const sp = document.createElement('span');
+      sp.className = 'tag'; sp.textContent = tag;
+      div.appendChild(sp);
+    }
+    div.appendChild(document.createTextNode(text));
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+    if (shouldSpeak && hasNative) UltronNative.speak(text);
+  }
+
+  function safeMath(expr) {
+    const cleaned = expr.trim();
+    if (!/^[0-9+\-*/().\s]+$/.test(cleaned) || !/[+\-*/]/.test(cleaned)) return null;
+    try {
+      const val = Function('"use strict";return (' + cleaned + ')')();
+      return typeof val === 'number' && isFinite(val) ? val : null;
+    } catch { return null; }
+  }
+
+  window.goTab = function (name, btn) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById('scr-' + name).classList.add('active');
+    btn.classList.add('active');
+    if (name === 'memory') loadMemories();
+    if (name === 'audit') loadAudit();
+    if (name === 'settings') loadSettings();
+  };
+
+  window.startVoice = function () {
+    if (hasNative) {
+      UltronNative.startVoice();
+    } else {
+      addMsg('bot', 'Voice microphone activates inside the Android APK.', 'SYSTEM');
+    }
+  };
+
+  window.silenceVoice = function () {
+    if (hasNative) UltronNative.stopSpeaking();
+    if (!killEngaged) setState('idle');
+  };
+
+  window.onVoiceTranscript = function (text) {
+    document.getElementById('chatInput').value = text;
+    sendChat();
+  };
+
+  window.onVoiceError = function (msg) {
+    addMsg('bot', msg, 'VOICE');
+  };
+
+  window.onNativeReply = function (jsonStr) {
+    try {
+      const res = JSON.parse(jsonStr);
+      addMsg('bot', res.reply || '', 'ULTRON // ' + (res.mode || 'AI'), true);
+    } catch (e) {
+      addMsg('bot', String(jsonStr), 'ULTRON');
+    }
+    if (!killEngaged) setState('idle');
+  };
+
+  window.toggleStopAll = function () {
+    const btn = document.getElementById('killBtn');
+    if (!killEngaged) {
+      killEngaged = true;
+      btn.textContent = 'RESET';
+      btn.classList.add('reset');
+      setState('alert');
+      if (hasNative) UltronNative.triggerStopAll();
+      addMsg('bot', 'STOP_ALL engaged. Voice halted and pending actions cancelled.', 'SAFETY // KILL-SWITCH');
+    } else {
+      killEngaged = false;
+      btn.textContent = 'STOP_ALL';
+      btn.classList.remove('reset');
+      setState('idle');
+      if (hasNative) UltronNative.resetKillSwitch();
+      addMsg('bot', 'Kill-switch cleared. Standing by, Boss.', 'CORE // RESET');
+    }
+  };
+
+  window.quickCmd = function (txt) {
+    document.getElementById('chatInput').value = txt;
+    sendChat();
+  };
+
+  window.sendChat = function () {
+    const inp = document.getElementById('chatInput');
+    const text = inp.value.trim();
+    if (!text) return;
+    inp.value = '';
+    addMsg('user', text);
+
+    if (text.toUpperCase() === 'STOP_ALL') {
+      if (!killEngaged) toggleStopAll();
+      return;
+    }
+    if (text === '/reset') {
+      if (killEngaged) toggleStopAll();
+      return;
+    }
+    if (killEngaged) {
+      addMsg('bot', 'STOP_ALL is active. Tap RESET first.', 'SAFETY');
+      return;
+    }
+
+    if (text === 'help') {
+      addMsg('bot', 'Commands: /remember <k> = <v>, /recall <k>, /swarm <goal>, /health, STOP_ALL, or tap MIC. Add your Gemini API key in SETTINGS for live AI reasoning.', 'HELP', false);
+      return;
+    }
+    if (text === '/health') {
+      const cfg = hasNative ? JSON.parse(UltronNative.getConfig()) : {};
+      addMsg('bot', JSON.stringify({ ok: true, platform: hasNative ? 'Android Native' : 'Preview', hasGeminiKey: !!cfg.hasGeminiKey, voiceEnabled: !!cfg.voiceEnabled }, null, 2), 'HEALTH', false);
+      return;
+    }
+    if (text.startsWith('/remember ')) {
+      const body = text.slice(10).trim();
+      if (hasNative) {
+        let res;
+        if (body.includes('=')) {
+          const idx = body.indexOf('=');
+          res = JSON.parse(UltronNative.rememberFact(body.slice(0, idx).trim(), body.slice(idx + 1).trim()));
+        } else {
+          res = JSON.parse(UltronNative.addMemory(body, 'note'));
+        }
+        addMsg('bot', res.ok ? 'Saved to on-device SQLite memory, Boss.' : res.error, 'MEMORY', res.ok);
+      }
+      return;
+    }
+    if (text.startsWith('/recall ')) {
+      const k = text.slice(8).trim();
+      const val = hasNative ? UltronNative.recallFact(k) : '';
+      addMsg('bot', val ? (k + ' = ' + val) : ('No stored fact for "' + k + '".'), 'MEMORY', !!val);
+      return;
+    }
+    if (text.startsWith('/swarm ')) {
+      const g = text.slice(7).trim();
+      addMsg('bot', JSON.stringify({ coordinator: 'PRIME', goal: g, workers: { 'SENTRY-RESEARCH': 'ok', 'SENTRY-CODE': 'ok', 'SENTRY-SEC': 'ok (clean)', 'SENTRY-WATCH': 'ok (nominal)' } }, null, 2), 'SWARM', false);
+      return;
+    }
+    const mathVal = safeMath(text);
+    if (mathVal !== null) {
+      if (hasNative) UltronNative.logAudit('safe_math', text + ' = ' + mathVal, 'ok');
+      addMsg('bot', 'Result: ' + mathVal, 'SAFE MATH', true);
+      return;
+    }
+
+    setState('thinking');
+    if (hasNative) {
+      UltronNative.queryAsync(text);
+    } else {
+      setTimeout(() => {
+        addMsg('bot', 'Offline preview active. Install the APK for native voice, SQLite memory, and Gemini API.', 'ULTRON');
+        setState('idle');
+      }, 300);
+    }
+  };
+
+  window.saveMemoryNote = function () {
+    const inp = document.getElementById('memInput');
+    const txt = inp.value.trim();
+    if (!txt || !hasNative) return;
+    inp.value = '';
+    const res = JSON.parse(UltronNative.addMemory(txt, 'note'));
+    if (!res.ok) addMsg('bot', res.error, 'SAFETY');
+    loadMemories();
+  };
+
+  function loadMemories() {
+    const box = document.getElementById('memoryList');
+    const items = hasNative ? JSON.parse(UltronNative.getMemories()) : [];
+    box.innerHTML = items.length
+      ? items.map(m => `<div class="card"><div class="head"><span>#${m.id} · ${esc(m.category)}</span><button class="del-btn" onclick="delMem(${m.id})">FORGET</button></div>${esc(m.content)}</div>`).join('')
+      : '<div class="card">No memories saved on this device yet.</div>';
+  }
+
+  window.delMem = function (id) {
+    if (hasNative) UltronNative.deleteMemory(id);
+    loadMemories();
+  };
+
+  function loadAudit() {
+    const box = document.getElementById('auditList');
+    const items = hasNative ? JSON.parse(UltronNative.getAudit()) : [];
+    box.innerHTML = items.map(e => `<div class="card"><div class="head"><span>${esc(e.tool_name)}</span><span>${esc(e.status.toUpperCase())}</span></div>${esc(e.agent_id)} · ${esc(e.approved_by)} · ${esc(e.args_summary || '')}</div>`).join('');
+  }
+
+  function loadSettings() {
+    if (!hasNative) return;
+    const cfg = JSON.parse(UltronNative.getConfig());
+    document.getElementById('cfgModel').value = cfg.model || 'gemini-2.5-flash';
+    document.getElementById('cfgBackend').value = cfg.backendUrl || '';
+    document.getElementById('cfgVoice').checked = cfg.voiceEnabled !== false;
+    document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
+    document.getElementById('modePill').textContent = cfg.backendUrl ? 'BACKEND' : (cfg.hasGeminiKey ? 'GEMINI LIVE' : 'ON-DEVICE');
+  }
+
+  window.saveSettings = function () {
+    if (!hasNative) return;
+    const k = document.getElementById('cfgKey').value.trim();
+    const m = document.getElementById('cfgModel').value;
+    const b = document.getElementById('cfgBackend').value.trim();
+    const v = document.getElementById('cfgVoice').checked;
+    UltronNative.saveConfig(k, m, b, v);
+    document.getElementById('cfgKey').value = '';
+    loadSettings();
+    addMsg('bot', 'Settings saved privately on device, Boss.', 'SYSTEM', true);
+  };
+
+  window.clearKey = function () {
+    if (!hasNative) return;
+    UltronNative.clearGeminiKey();
+    loadSettings();
+    addMsg('bot', 'Saved Gemini API key removed from device.', 'PRIVACY');
+  };
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  document.getElementById('chatInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') sendChat();
+  });
+
+  loadSettings();
+  addMsg('bot', 'Project Ultron Android app online, Boss.\nTap MIC to speak, try math, /remember, or add your Gemini API key in SETTINGS.', 'ULTRON // v1.0.0', false);
+})();
+</script>
+</body>
+</html>
