@@ -430,6 +430,176 @@ public class AutomationEngine {
         }
     }
 
+    public String playYouTubeVideoId(String videoId) {
+        String id = videoId == null ? "" : videoId.trim().replaceAll("[^a-zA-Z0-9_-]", "");
+        if (id.isEmpty()) return "Invalid YouTube video ID.";
+        return openUrl("https://www.youtube.com/watch?v=" + id);
+    }
+
+    public String playYouTubeMusicSearch(String query) {
+        try {
+            String q = URLEncoder.encode(query, "UTF-8");
+            return openUrl("https://music.youtube.com/search?q=" + q);
+        } catch (Exception e) {
+            return "Could not open YouTube Music: " + e.getMessage();
+        }
+    }
+
+    public String playSpotifySearch(String query) {
+        try {
+            String encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20");
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + encoded));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return "Opening Spotify search for: " + query;
+        } catch (Exception appMissing) {
+            try {
+                String q = URLEncoder.encode(query, "UTF-8");
+                return openUrl("https://open.spotify.com/search/" + q);
+            } catch (Exception e) {
+                return "Could not open Spotify: " + e.getMessage();
+            }
+        }
+    }
+
+    /**
+     * Search phone storage via MediaStore (Audio or Video) by partial name and launch default player.
+     * Returns null when no local file matches so caller can fall back to Spotify / YouTube.
+     */
+    public String findAndPlayLocalMedia(String query, String mode) {
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return null;
+        boolean searchVideo = "video".equalsIgnoreCase(mode);
+        boolean searchAudio = "music".equalsIgnoreCase(mode) || "audio".equalsIgnoreCase(mode);
+
+        if (searchAudio || (!searchVideo && !searchAudio)) {
+            String hit = queryAndPlayMediaStore(
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                android.provider.MediaStore.Audio.Media._ID,
+                android.provider.MediaStore.Audio.Media.DISPLAY_NAME,
+                android.provider.MediaStore.Audio.Media.TITLE,
+                "audio/*",
+                q
+            );
+            if (hit != null) return hit;
+        }
+        if (searchVideo || (!searchVideo && !searchAudio)) {
+            String hit = queryAndPlayMediaStore(
+                android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                android.provider.MediaStore.Video.Media._ID,
+                android.provider.MediaStore.Video.Media.DISPLAY_NAME,
+                android.provider.MediaStore.Video.Media.TITLE,
+                "video/*",
+                q
+            );
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    private String queryAndPlayMediaStore(Uri collection, String idCol, String nameCol, String titleCol, String mimeFallback, String qLow) {
+        android.database.Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(
+                collection,
+                new String[]{idCol, nameCol, titleCol},
+                null,
+                null,
+                nameCol + " ASC"
+            );
+            if (c == null) return null;
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                String name = c.getString(1) == null ? "" : c.getString(1);
+                String title = c.getString(2) == null ? "" : c.getString(2);
+                if (name.toLowerCase(Locale.ROOT).contains(qLow) || title.toLowerCase(Locale.ROOT).contains(qLow)) {
+                    Uri itemUri = android.content.ContentUris.withAppendedId(collection, id);
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(itemUri, mimeFallback);
+                    view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    ctx.startActivity(view);
+                    String label = title.isEmpty() ? name : title;
+                    return "Playing local file: " + label;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        return null;
+    }
+
+    /** Send system media transport keys (play, pause, toggle, next, previous, stop) without root/Accessibility. */
+    public String sendMediaKey(String action) {
+        AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return "AudioManager unavailable.";
+        String a = action == null ? "toggle" : action.trim().toLowerCase(Locale.ROOT);
+        int keyCode = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        String label = "Play/Pause";
+        if (a.contains("next")) { keyCode = android.view.KeyEvent.KEYCODE_MEDIA_NEXT; label = "Next track"; }
+        else if (a.contains("prev")) { keyCode = android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS; label = "Previous track"; }
+        else if (a.contains("stop")) { keyCode = android.view.KeyEvent.KEYCODE_MEDIA_STOP; label = "Stopped media"; }
+        else if (a.equals("pause")) { keyCode = android.view.KeyEvent.KEYCODE_MEDIA_PAUSE; label = "Paused media"; }
+        else if (a.equals("play") || a.equals("resume")) { keyCode = android.view.KeyEvent.KEYCODE_MEDIA_PLAY; label = "Resumed media"; }
+
+        long now = android.os.SystemClock.uptimeMillis();
+        am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0));
+        am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, keyCode, 0));
+        return "Media: " + label + ".";
+    }
+
+    /** Toggle Android Do Not Disturb (requires Notification Policy Access granted once by user). */
+    public String setDoNotDisturb(boolean enable) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return "NotificationManager unavailable.";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !nm.isNotificationPolicyAccessGranted()) {
+                Intent i = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                return "Grant Do Not Disturb access to Project Ultron, then try again.";
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                nm.setInterruptionFilter(enable
+                    ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                    : android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+            }
+            return enable ? "Do Not Disturb ON." : "Do Not Disturb OFF.";
+        } catch (Exception e) {
+            return "DND error: " + e.getMessage();
+        }
+    }
+
+    /** Set screen brightness percentage (0-100; opens WRITE_SETTINGS grant screen if needed). */
+    public String setScreenBrightnessPercent(int pct) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(ctx)) {
+                Intent i = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + ctx.getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                return "Grant 'Modify system settings' permission to adjust brightness.";
+            }
+            int clamped = Math.max(5, Math.min(100, pct));
+            int val = Math.round((clamped / 100f) * 255f);
+            Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+            Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, val);
+            return "Screen brightness set to " + clamped + "%.";
+        } catch (Exception e) {
+            return "Brightness error: " + e.getMessage();
+        }
+    }
+
+    public String openBatteryUnrestrictedSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return "Set Project Ultron to 'Unrestricted' so Android never kills background alerts.";
+        } catch (Exception e) {
+            return openSystemSettings("battery");
+        }
+    }
+
     public String copyToClipboard(String text) {
         ClipboardManager cb = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cb == null) return "Clipboard unavailable.";

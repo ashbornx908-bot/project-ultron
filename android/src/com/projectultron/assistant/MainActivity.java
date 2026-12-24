@@ -77,6 +77,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_CONTACTS_CALL = 1018;
     private static final int REQ_CONTACTS_SMS = 1019;
     private static final int REQ_SAVE_SITE_ZIP = 1020;
+    private static final int REQ_MEDIA_PLAY = 1021;
 
     private static final int MAX_TOOL_STEPS = 4;
 
@@ -158,6 +159,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private String pendingSmsBody = "";
     private String pendingSiteHtml = "";
     private String pendingSiteName = "";
+    private String pendingMediaQuery = "";
+    private String pendingMediaTarget = "music";
     private String lastUtteranceId = "";
     private boolean appUnlocked = false;
 
@@ -171,7 +174,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         db = new UltronDbHelper(this);
         auto = new AutomationEngine(this);
         ReminderReceiver.ensureChannel(this);
-        db.logAudit("SYSTEM", "app_boot", "v6.3.0 full stack", "android-runtime", "ok");
+        db.logAudit("SYSTEM", "app_boot", "v6.4.0 full stack", "android-runtime", "ok");
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -269,6 +272,67 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
         UltronScreenService.setLiveGlow(live);
+    }
+
+    /** Play local music/video by name via MediaStore, falling back automatically to Spotify / YouTube / YT Music. */
+    private String handlePlayMediaByName(String rawQuery, String rawTarget) {
+        String q = rawQuery == null ? "" : rawQuery.trim();
+        if (q.isEmpty()) return "Tell me which song or video to play, Boss.";
+        String target = rawTarget == null ? "music" : rawTarget.trim().toLowerCase(Locale.ROOT);
+
+        if ("spotify".equals(target)) {
+            db.logAudit("MEDIA", "spotify_search", q, "auto-tier1", "ok");
+            return auto.playSpotifySearch(q);
+        }
+        if ("ytmusic".equals(target) || "youtube music".equals(target)) {
+            db.logAudit("MEDIA", "ytmusic_search", q, "auto-tier1", "ok");
+            return auto.playYouTubeMusicSearch(q);
+        }
+        if ("youtube".equals(target)) {
+            db.logAudit("MEDIA", "youtube_search", q, "auto-tier1", "ok");
+            return auto.openYouTubeSearch(q);
+        }
+
+        // Local search first (request runtime media permission if missing)
+        String perm = (Build.VERSION.SDK_INT >= 33)
+            ? ("video".equals(target) ? "android.permission.READ_MEDIA_VIDEO" : "android.permission.READ_MEDIA_AUDIO")
+            : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            pendingMediaQuery = q;
+            pendingMediaTarget = target;
+            requestPermissions(new String[]{perm}, REQ_MEDIA_PLAY);
+            return "Allow media storage permission to search local files for '" + q + "'.";
+        }
+        String localHit = auto.findAndPlayLocalMedia(q, target);
+        if (localHit != null) {
+            db.logAudit("MEDIA", "play_local", localHit, "auto-tier1", "ok");
+            return localHit;
+        }
+        // Seamless online fallback
+        if ("video".equals(target)) {
+            db.logAudit("MEDIA", "play_video_fallback_yt", q, "auto-tier1", "ok");
+            return "No local video matched '" + q + "'. " + auto.openYouTubeSearch(q);
+        }
+        db.logAudit("MEDIA", "play_music_fallback_spotify", q, "auto-tier1", "ok");
+        return "No local song matched '" + q + "'. " + auto.playSpotifySearch(q);
+    }
+
+    /** Apply everyday Auto Study Mode (DND + 20% volume + optional Notes/Study app launch). */
+    private String applyStudyMode(boolean enable, String appName) {
+        StringBuilder sb = new StringBuilder();
+        if (enable) {
+            sb.append(auto.setMediaVolumePercent(20)).append(" ");
+            sb.append(auto.setDoNotDisturb(true)).append(" ");
+            String app = (appName == null || appName.trim().isEmpty())
+                ? prefs.getString(StudyModeReceiver.KEY_STUDY_APP, "Notes")
+                : appName.trim();
+            if (!app.isEmpty()) sb.append(auto.launchAppByName(app));
+        } else {
+            sb.append(auto.setDoNotDisturb(false)).append(" ");
+            sb.append("Study mode OFF.");
+        }
+        db.logAudit("STUDY_MODE", enable ? "study_on" : "study_off", sb.toString().trim(), "operator", "ok");
+        return sb.toString().trim();
     }
 
     /** Lookup contact by name (requests READ_CONTACTS if needed); dials or sends SMS draft with user confirmation. */
@@ -1029,6 +1093,17 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             } else {
                 emitEvent("onVoiceError", "Contacts permission denied.");
             }
+        } else if (requestCode == REQ_MEDIA_PLAY) {
+            String mq = pendingMediaQuery; String mt = pendingMediaTarget;
+            pendingMediaQuery = "";
+            if (granted && !mq.isEmpty()) {
+                String res = handlePlayMediaByName(mq, mt);
+                try { emitEvent("onNativeReply", new JSONObject().put("reply", res).put("mode", "MEDIA").toString()); } catch (Exception ignored) {}
+            } else if (!mq.isEmpty()) {
+                // Fall back cleanly to online search if local storage permission declined
+                String fb = "video".equals(mt) ? auto.openYouTubeSearch(mq) : auto.playSpotifySearch(mq);
+                try { emitEvent("onNativeReply", new JSONObject().put("reply", fb).put("mode", "MEDIA").toString()); } catch (Exception ignored) {}
+            }
         }
     }
 
@@ -1106,6 +1181,17 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             new JSONArray().put("name")));
         decls.put(toolDef("read_screen", "Trigger opt-in read-only screen capture with Neon Red border glow (requires Ultron Read Screen Accessibility service).",
             new JSONObject(), new JSONArray()));
+        decls.put(toolDef("play_media_by_name", "Find and play a local song/video by name, or open Spotify / YouTube Music / YouTube search.",
+            new JSONObject()
+                .put("query", new JSONObject().put("type", "STRING"))
+                .put("target", new JSONObject().put("type", "STRING").put("description", "music, video, spotify, ytmusic, or youtube")),
+            new JSONArray().put("query")));
+        decls.put(toolDef("media_control", "Control active media playback: play, pause, toggle, next, previous, stop.",
+            new JSONObject().put("action", new JSONObject().put("type", "STRING")),
+            new JSONArray().put("action")));
+        decls.put(toolDef("set_study_mode", "Toggle Study Mode (DND + 20% volume + open Notes/Study app).",
+            new JSONObject().put("enabled", new JSONObject().put("type", "BOOLEAN")),
+            new JSONArray().put("enabled")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations", decls));
     }
 
@@ -1178,6 +1264,15 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     result = UltronScreenService.isActive()
                         ? "Triggered 3-second Read Screen with Neon Red glow."
                         : "Accessibility service 'Ultron Read Screen' is not enabled yet.";
+                    break;
+                case "play_media_by_name":
+                    result = handlePlayMediaByName(args.optString("query", ""), args.optString("target", "music"));
+                    break;
+                case "media_control":
+                    result = auto.sendMediaKey(args.optString("action", "toggle"));
+                    break;
+                case "set_study_mode":
+                    result = applyStudyMode(args.optBoolean("enabled", true), "");
                     break;
                 default:
                     result = "Unknown tool: " + name;
@@ -1426,6 +1521,52 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             emitEvent("onOpenWebBuilder", sitePrompt);
             return "Opening STUDIO → WEB builder for: " + sitePrompt;
         }
+
+        // Play music / video by name (EN + Hinglish): local MediaStore first, online Spotify/YT/YT Music fallback
+        Matcher playSp = Pattern.compile("^play\\s+(.+?)\\s+on\\s+spotify$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (playSp.find()) return handlePlayMediaByName(playSp.group(1), "spotify");
+        Matcher playYtm = Pattern.compile("^play\\s+(.+?)\\s+on\\s+(?:youtube\\s+music|yt\\s+music|ytmusic)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (playYtm.find()) return handlePlayMediaByName(playYtm.group(1), "ytmusic");
+        Matcher playYt = Pattern.compile("^play\\s+(.+?)\\s+on\\s+youtube$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (playYt.find()) return handlePlayMediaByName(playYt.group(1), "youtube");
+        Matcher playVid = Pattern.compile("^(?:play\\s+video|video\\s+chalao)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (playVid.find()) return handlePlayMediaByName(playVid.group(1), "video");
+        Matcher playMus = Pattern.compile("^(?:play\\s+(?:song|music)|gaana\\s+(?:chalao|bajao)|song\\s+chalao)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (playMus.find()) return handlePlayMediaByName(playMus.group(1), "music");
+        Matcher playAny = Pattern.compile("^play\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (playAny.find()) return handlePlayMediaByName(playAny.group(1), "music");
+        Matcher bajao = Pattern.compile("^(.+?)\\s+(?:bajao|chalao)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (bajao.find()) return handlePlayMediaByName(bajao.group(1), "music");
+
+        // Media transport controls (EN + Hinglish)
+        if (low.equals("pause music") || low.equals("pause song") || low.equals("pause") || low.equals("gaana roko")) {
+            return auto.sendMediaKey("pause");
+        }
+        if (low.equals("resume music") || low.equals("resume song") || low.equals("resume")) {
+            return auto.sendMediaKey("play");
+        }
+        if (low.equals("next song") || low.equals("next track") || low.equals("next") || low.equals("agla gaana")) {
+            return auto.sendMediaKey("next");
+        }
+        if (low.equals("previous song") || low.equals("previous track") || low.equals("prev") || low.equals("pichla gaana")) {
+            return auto.sendMediaKey("previous");
+        }
+        if (low.equals("stop music") || low.equals("stop song") || low.equals("gaana band karo")) {
+            return auto.sendMediaKey("stop");
+        }
+
+        // Everyday Phone Automations: Study Mode, DND, Brightness
+        if (low.equals("study mode") || low.equals("study mode on") || low.equals("start study")) {
+            return applyStudyMode(true, "");
+        }
+        if (low.equals("study mode off") || low.equals("stop study")) {
+            return applyStudyMode(false, "");
+        }
+        if (low.equals("dnd on") || low.equals("do not disturb on")) return auto.setDoNotDisturb(true);
+        if (low.equals("dnd off") || low.equals("do not disturb off")) return auto.setDoNotDisturb(false);
+        Matcher bri = Pattern.compile("^brightness\\s*(?:to)?\\s*(\\d{1,3})\\s*%?$", Pattern.CASE_INSENSITIVE).matcher(low);
+        if (bri.find()) return auto.setScreenBrightnessPercent(Integer.parseInt(bri.group(1)));
+
         Matcher copy = Pattern.compile("^copy\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (copy.find()) return auto.copyToClipboard(copy.group(1));
         if (low.equals("read clipboard") || low.equals("clipboard")) return auto.readClipboardSafe();
@@ -1467,6 +1608,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     .put("genericWebhookUrl", prefs.getString(KEY_GENERIC_WEBHOOK, ""))
                     .put("sentryEnabled", prefs.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false))
                     .put("sentryBatteryPct", prefs.getInt(SentryWatchReceiver.KEY_SENTRY_PCT, 20))
+                    .put("chargerFullEnabled", prefs.getBoolean(SentryWatchReceiver.KEY_FULL_ON, false))
+                    .put("chargerFullPct", prefs.getInt(SentryWatchReceiver.KEY_FULL_PCT, 95))
+                    .put("studyEnabled", prefs.getBoolean(StudyModeReceiver.KEY_STUDY_ON, false))
+                    .put("studyHour", prefs.getInt(StudyModeReceiver.KEY_STUDY_HOUR, 18))
+                    .put("studyMin", prefs.getInt(StudyModeReceiver.KEY_STUDY_MIN, 0))
+                    .put("studyApp", prefs.getString(StudyModeReceiver.KEY_STUDY_APP, "Notes"))
                     .put("soundboxEnabled", prefs.getBoolean(UltronNotificationService.KEY_SOUNDBOX_ON, false))
                     .put("notifAccessActive", UltronNotificationService.isConnected())
                     .put("unlocked", appUnlocked)
@@ -1945,11 +2092,51 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 .putBoolean(SentryWatchReceiver.KEY_SENTRY_ON, enabled)
                 .putInt(SentryWatchReceiver.KEY_SENTRY_PCT, pct)
                 .apply();
-            if (enabled) SentryWatchReceiver.schedule(MainActivity.this);
-            else SentryWatchReceiver.cancel(MainActivity.this);
+            if (enabled || prefs.getBoolean(SentryWatchReceiver.KEY_FULL_ON, false)) {
+                SentryWatchReceiver.schedule(MainActivity.this);
+            } else {
+                SentryWatchReceiver.cancel(MainActivity.this);
+            }
             db.logAudit("SENTRY-WATCH", enabled ? "enabled" : "disabled", "thr=" + pct + "%", "operator", "ok");
             return "{\"ok\":true}";
         }
+
+        // ---- v6.4.0 Normal Automation & Media Playback by Name ----
+        @JavascriptInterface
+        public String saveChargerFullAlert(boolean enabled, int fullPct) {
+            int pct = Math.max(80, Math.min(100, fullPct));
+            prefs.edit()
+                .putBoolean(SentryWatchReceiver.KEY_FULL_ON, enabled)
+                .putInt(SentryWatchReceiver.KEY_FULL_PCT, pct)
+                .apply();
+            if (enabled || prefs.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false)) {
+                SentryWatchReceiver.schedule(MainActivity.this);
+            } else {
+                SentryWatchReceiver.cancel(MainActivity.this);
+            }
+            db.logAudit("BATTERY", enabled ? "charger_full_on" : "charger_full_off", "thr=" + pct + "%", "operator", "ok");
+            return "{\"ok\":true}";
+        }
+        @JavascriptInterface
+        public String saveStudySchedule(boolean enabled, int hour, int minute, String appName) {
+            String app = appName == null ? "Notes" : appName.trim();
+            prefs.edit()
+                .putBoolean(StudyModeReceiver.KEY_STUDY_ON, enabled)
+                .putInt(StudyModeReceiver.KEY_STUDY_HOUR, hour)
+                .putInt(StudyModeReceiver.KEY_STUDY_MIN, minute)
+                .putString(StudyModeReceiver.KEY_STUDY_APP, app)
+                .apply();
+            if (enabled) StudyModeReceiver.scheduleDaily(MainActivity.this, hour, minute);
+            else StudyModeReceiver.cancel(MainActivity.this);
+            db.logAudit("STUDY_MODE", enabled ? "sched_on" : "sched_off", hour + ":" + minute + " app=" + app, "operator", "ok");
+            return "{\"ok\":true}";
+        }
+        @JavascriptInterface public String applyStudyModeNow(boolean enable, String appName) { return applyStudyMode(enable, appName); }
+        @JavascriptInterface public String playMediaByName(String query, String target) { return handlePlayMediaByName(query, target); }
+        @JavascriptInterface public String mediaControl(String action) { return auto.sendMediaKey(action); }
+        @JavascriptInterface public String setDnd(boolean enable) { return auto.setDoNotDisturb(enable); }
+        @JavascriptInterface public String setBrightness(int pct) { return auto.setScreenBrightnessPercent(pct); }
+        @JavascriptInterface public String openUnrestrictedBattery() { return auto.openBatteryUnrestrictedSettings(); }
 
         @JavascriptInterface
         public String setSoundboxEnabled(boolean enabled) {
@@ -2506,7 +2693,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         emitEvent("onNativeReply", new JSONObject().put("reply", auto.webSearchWrapped(q)).put("mode", "WEB SEARCH").toString());
                         return;
                     }
-                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.3 ready, Boss. Add your Gemini key in CONFIG for Movie Persona, 4 SENTRY sub-agents (/sentry research|code|sec|watch), AI Website Builder, Triage & OCR — or use offline Soundbox, Price Watch, Workflows & EN/Hinglish commands.\",\"mode\":\"LOCAL\"}");
+                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.4 ready, Boss. Offline EN/Hinglish commands: play song/video <name>, <name> bajao, pause/next song, study mode, dnd on/off, brightness 25%, call Rahul, read screen, battery batao, torch chalu/band karo.\",\"mode\":\"LOCAL\"}");
                 } catch (Exception e) {
                     db.logAudit("PRIME", "agent_error", e.getMessage(), "auto", "error");
                     try { emitEvent("onNativeReply", new JSONObject().put("reply", "Error: " + SafetyGate.redactSecrets(e.getMessage())).put("mode", "ERROR").toString()); } catch (Exception ignored) {}

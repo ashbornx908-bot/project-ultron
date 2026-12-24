@@ -34,8 +34,16 @@ public class BootReceiver extends BroadcastReceiver {
                     sp.getInt(BriefingReceiver.KEY_BRIEFING_MIN, 30)
                 );
             }
-            if (sp.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false)) {
+            if (sp.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false)
+                || sp.getBoolean(SentryWatchReceiver.KEY_FULL_ON, false)) {
                 SentryWatchReceiver.schedule(ctx);
+            }
+            if (sp.getBoolean(StudyModeReceiver.KEY_STUDY_ON, false)) {
+                StudyModeReceiver.scheduleDaily(
+                    ctx,
+                    sp.getInt(StudyModeReceiver.KEY_STUDY_HOUR, 18),
+                    sp.getInt(StudyModeReceiver.KEY_STUDY_MIN, 0)
+                );
             }
             if (db.listWebWatchesJson().length() > 0) {
                 PriceWatchReceiver.scheduleHalfDaily(ctx);

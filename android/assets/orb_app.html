@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v6.3.0</title>
+<title>Project Ultron v6.4.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -199,7 +199,7 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v6.3 PRO</span>
+      <span class="mode-pill" id="modePill">v6.4 PRO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -254,6 +254,50 @@
         <button class="tile" onclick="doSettings('bluetooth')">BT</button>
       </div>
       <div class="card" id="statusCard">Tap BATTERY to load live device telemetry.</div>
+
+      <div class="section-title">PLAY MUSIC &amp; VIDEO BY NAME</div>
+      <div class="card">
+        <div class="composer" style="margin-bottom:6px;">
+          <input id="mediaQuery" type="text" placeholder="Song or video name (e.g. sahiba, bmw edit)">
+        </div>
+        <div class="chips" style="margin-bottom:6px;">
+          <button class="chip" style="border-color:#ef4444;color:#fecaca;" onclick="playMedia('music')">Local Music</button>
+          <button class="chip" onclick="playMedia('video')">Local Video</button>
+          <button class="chip" onclick="playMedia('spotify')">Spotify</button>
+          <button class="chip" onclick="playMedia('ytmusic')">YT Music</button>
+          <button class="chip" onclick="playMedia('youtube')">YouTube</button>
+        </div>
+        <div class="btn-row">
+          <button class="mini-btn" style="flex:1;" onclick="mediaCtrl('previous')">PREV</button>
+          <button class="mini-btn mic" style="flex:1;" onclick="mediaCtrl('toggle')">PLAY/PAUSE</button>
+          <button class="mini-btn" style="flex:1;" onclick="mediaCtrl('stop')">STOP</button>
+          <button class="mini-btn" style="flex:1;" onclick="mediaCtrl('next')">NEXT</button>
+        </div>
+      </div>
+
+      <div class="section-title">AUTO STUDY MODE, DND &amp; BRIGHTNESS</div>
+      <div class="card">
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="primary-btn" style="margin:0;" onclick="studyNow(true)">STUDY ON</button>
+          <button class="secondary-btn" style="margin:0;" onclick="studyNow(false)">STUDY OFF</button>
+          <button class="secondary-btn" style="margin:0;" onclick="dndSet(true)">DND ON</button>
+          <button class="secondary-btn" style="margin:0;" onclick="dndSet(false)">DND OFF</button>
+        </div>
+        <div class="slider-row">
+          <label>Bright <span id="briLbl">50%</span></label>
+          <input id="briSlider" type="range" min="5" max="100" value="50" onchange="setBright(this.value)" oninput="document.getElementById('briLbl').textContent=this.value+'%'">
+        </div>
+        <div class="toggle-row">
+          <span>Weekday Auto Study Schedule (Mon–Fri)</span>
+          <input id="cfgStudyOn" type="checkbox">
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="width:68px;margin:0;"><label>HOUR</label><input id="cfgStudyH" type="number" min="0" max="23" value="18"></div>
+          <div class="field" style="width:68px;margin:0;"><label>MIN</label><input id="cfgStudyM" type="number" min="0" max="59" value="0"></div>
+          <div class="field" style="flex:1;margin:0;"><label>STUDY APP</label><input id="cfgStudyApp" type="text" value="Notes"></div>
+        </div>
+        <button class="secondary-btn" onclick="saveStudyCfg()">SAVE WEEKDAY STUDY SCHEDULE</button>
+      </div>
 
       <div class="section-title">READ SCREEN &amp; NEON RED LIVE GLOW</div>
       <div class="card">
@@ -617,8 +661,12 @@
         <div class="field"><label>GENERIC WEBHOOK URL (n8n / MAKE / ZAPIER / IFTTT)</label><input id="cfgGenWebhook" type="text" placeholder="https://hook.make.com/... or n8n webhook"></div>
         <button class="secondary-btn" onclick="savePersonaCfg()">SAVE PERSONA, VOICE &amp; WEBHOOK</button>
         <div class="toggle-row" style="margin-top:6px;"><span>SENTRY-WATCH Low-Battery Auto-Alert</span><input id="cfgSentryOn" type="checkbox"></div>
-        <div class="field"><label>ALERT THRESHOLD (%)</label><input id="cfgSentryPct" type="number" min="5" max="50" value="20"></div>
-        <button class="secondary-btn" onclick="saveSentryCfg()">SAVE SENTRY-WATCH</button>
+        <div class="field"><label>LOW-BATTERY THRESHOLD (%)</label><input id="cfgSentryPct" type="number" min="5" max="50" value="20"></div>
+        <button class="secondary-btn" onclick="saveSentryCfg()">SAVE LOW-BATTERY WATCHDOG</button>
+        <div class="toggle-row" style="margin-top:6px;"><span>Charger Full Alert (Unplug Reminder)</span><input id="cfgFullOn" type="checkbox"></div>
+        <div class="field"><label>FULL-CHARGE THRESHOLD (%)</label><input id="cfgFullPct" type="number" min="80" max="100" value="95"></div>
+        <button class="secondary-btn" onclick="saveFullCfg()">SAVE CHARGER FULL ALERT</button>
+        <button class="secondary-btn" onclick="openUnrestricted()">SET UNRESTRICTED BATTERY (KEEP ALIVE)</button>
       </div>
 
       <div class="section-title">DAILY PROACTIVE CREATOR BRIEFING</div>
@@ -1416,11 +1464,11 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v6.3.0:\n' +
-        '• PRIME & 4 SENTRIES: /sentry research|code|sec|watch <task> + Movie Ultron persona\n' +
-        '• METALLIC VOICE: 14ms PCM echo DSP + SENTRY-WATCH low-battery watchdog\n' +
-        '• UPI SOUNDBOX: Opt-in payment alerts (ignores OTPs/chats) + today total\n' +
-        '• TRIAGE, PRICE WATCH & 1-TAP WORKFLOWS (n8n/Make/Zapier/IFTTT)\n' +
+        'PROJECT ULTRON v6.4.0:\n' +
+        '• MEDIA BY NAME: "play song sahiba", "play video bmw edit", "play X on spotify/yt music", "gaana roko", "agla gaana"\n' +
+        '• EVERYDAY AUTO: "study mode", "dnd on/off", "brightness 25%", Charger Full Alert (95%)\n' +
+        '• PRIME & 4 SENTRIES: /sentry research|code|sec|watch <task> + Metallic Voice DSP\n' +
+        '• UPI SOUNDBOX, TRIAGE, PRICE WATCH & 1-TAP WORKFLOWS\n' +
         '• STUDIO: DOCS / PHOTO / VIDEO (15m Radar + ZIP) / GROWTH / WEB Builder\n' +
         '• VOICE LOCK, CONTACTS CALL/SMS, READ SCREEN + NEON RED GLOW, 128-dim RAG', 'HELP', false);
       return;
@@ -1576,7 +1624,7 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.3 PRO'));
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.4 PRO'));
     syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
     liveGlowPref = cfg.liveGlowEnabled !== false;
     const gChk = document.getElementById('cfgLiveGlow');
@@ -1598,6 +1646,18 @@
     if (swChk) swChk.checked = !!cfg.sentryEnabled;
     const swPct = document.getElementById('cfgSentryPct');
     if (swPct) swPct.value = cfg.sentryBatteryPct !== undefined ? cfg.sentryBatteryPct : 20;
+    const flChk = document.getElementById('cfgFullOn');
+    if (flChk) flChk.checked = !!cfg.chargerFullEnabled;
+    const flPct = document.getElementById('cfgFullPct');
+    if (flPct) flPct.value = cfg.chargerFullPct !== undefined ? cfg.chargerFullPct : 95;
+    const stChk = document.getElementById('cfgStudyOn');
+    if (stChk) stChk.checked = !!cfg.studyEnabled;
+    const stH = document.getElementById('cfgStudyH');
+    if (stH) stH.value = cfg.studyHour !== undefined ? cfg.studyHour : 18;
+    const stM = document.getElementById('cfgStudyM');
+    if (stM) stM.value = cfg.studyMin !== undefined ? cfg.studyMin : 0;
+    const stApp = document.getElementById('cfgStudyApp');
+    if (stApp) stApp.value = cfg.studyApp || 'Notes';
     const sbChk = document.getElementById('cfgSoundbox');
     if (sbChk) sbChk.checked = !!cfg.soundboxEnabled;
     const sbEl = document.getElementById('sbAccessStatus');
@@ -1607,6 +1667,39 @@
     }
     if (cfg.hasPin && !cfg.unlocked) document.getElementById('lockOverlay').classList.add('open');
   }
+  window.playMedia = target => {
+    if (!hasNative) return;
+    const q = document.getElementById('mediaQuery').value.trim();
+    if (!q) { showToast('Enter a song or video name first.'); return; }
+    showToast(UltronNative.playMediaByName(q, target));
+  };
+  window.mediaCtrl = action => { if (hasNative) showToast(UltronNative.mediaControl(action)); };
+  window.studyNow = enable => {
+    if (!hasNative) return;
+    const app = document.getElementById('cfgStudyApp').value.trim() || 'Notes';
+    showToast(UltronNative.applyStudyModeNow(!!enable, app));
+  };
+  window.dndSet = enable => { if (hasNative) showToast(UltronNative.setDnd(!!enable)); };
+  window.setBright = val => { if (hasNative) showToast(UltronNative.setBrightness(parseInt(val || '50', 10))); };
+  window.saveStudyCfg = () => {
+    if (!hasNative) return;
+    UltronNative.saveStudySchedule(
+      document.getElementById('cfgStudyOn').checked,
+      parseInt(document.getElementById('cfgStudyH').value || '18', 10),
+      parseInt(document.getElementById('cfgStudyM').value || '0', 10),
+      document.getElementById('cfgStudyApp').value.trim() || 'Notes'
+    );
+    showToast(document.getElementById('cfgStudyOn').checked ? 'Weekday Study Schedule saved (Mon–Fri).' : 'Study Schedule disabled.');
+  };
+  window.saveFullCfg = () => {
+    if (!hasNative) return;
+    UltronNative.saveChargerFullAlert(
+      document.getElementById('cfgFullOn').checked,
+      parseInt(document.getElementById('cfgFullPct').value || '95', 10)
+    );
+    showToast(document.getElementById('cfgFullOn').checked ? 'Charger Full Alert armed!' : 'Charger Full Alert disabled.');
+  };
+  window.openUnrestricted = () => { if (hasNative) showToast(UltronNative.openUnrestrictedBattery()); };
   window.savePersonaCfg = () => {
     if (!hasNative) return;
     UltronNative.savePersonaAndVoice(
@@ -1791,7 +1884,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v6.3.0 online, Boss.\nAdded missing items from your two guides:\n• Cold Movie-Style PRIME Persona + 4 SENTRY roles (/sentry research|code|sec|watch)\n• Pure-Java Metallic Echo Voice DSP (14ms)\n• SENTRY-WATCH Low-Battery Auto-Alert (+ MacroDroid event webhook)\n• Opt-in UPI Payment Soundbox (ignores OTPs/chats)\n• Message/Email Triage & Draft Reply\n• No-API Price & Web Watch + 1-Tap Workflows (n8n/Make/Zapier/IFTTT)', 'ULTRON // v6.3.0', false);
+  addMsg('bot', 'Project Ultron v6.4.0 online, Boss.\nNEW from your two guides:\n• Play Music & Video by Name (local MediaStore first → Spotify / YT Music / YouTube fallback)\n• Media Controls: PREV / PLAY-PAUSE / STOP / NEXT ("gaana roko", "agla gaana")\n• Auto Study Mode (DND + 20% vol + Study app, weekday Mon–Fri schedule)\n• Screen Brightness slider + Do Not Disturb toggles\n• Charger Full Alert (≥95% unplug reminder) + Unrestricted Battery shortcut', 'ULTRON // v6.4.0', false);
 })();
 </script>
 </body>
