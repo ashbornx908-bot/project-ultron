@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v6.1.0</title>
+<title>Project Ultron v6.2.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -199,7 +199,7 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v6.1 PRO</span>
+      <span class="mode-pill" id="modePill">v6.2 PRO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -210,7 +210,7 @@
       <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">VOICE LOCK · CONTACTS · READ SCREEN</div>
+        <div class="state-sub" id="stateSub">VOICE LOCK · CONTACTS · READ SCREEN · WEB</div>
         <div class="orb-actions">
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
           <button class="mini-btn" onclick="readScreenNow(4)">READ</button>
@@ -221,6 +221,7 @@
     </div>
     <div class="messages" id="messages"></div>
     <div class="chips">
+      <button class="chip" onclick="goStudio('web')">web builder</button>
       <button class="chip" onclick="quickCmd('read screen')">read screen</button>
       <button class="chip" onclick="quickCmd('battery batao')">battery batao</button>
       <button class="chip" onclick="quickCmd('torch chalu karo')">torch chalu</button>
@@ -310,6 +311,7 @@
       <button class="subtab" data-st="photo" onclick="switchStudio('photo', this)">PHOTO</button>
       <button class="subtab" data-st="video" onclick="switchStudio('video', this)">VIDEO</button>
       <button class="subtab" data-st="growth" onclick="switchStudio('growth', this)">GROWTH</button>
+      <button class="subtab" data-st="web" onclick="switchStudio('web', this)">WEB</button>
     </div>
 
     <!-- 3A. DOCS / CODE EDITOR -->
@@ -456,6 +458,46 @@
         <div id="ytAiBox" style="margin-top:6px;white-space:pre-wrap;font-size:11px;line-height:1.45;"></div>
       </div>
     </div>
+
+    <!-- 3E. AI WEBSITE BUILDER & LIVE PREVIEW -->
+    <div id="st-web" class="studio-pane">
+      <div class="card">
+        <div class="head"><span>AI WEBSITE BUILDER</span><span>LIVE SANDBOX</span></div>
+        <div class="field"><label>SITE NAME</label><input id="webSiteName" type="text" value="my-ultron-site"></div>
+        <div class="chips" style="margin-bottom:7px;">
+          <button class="chip" onclick="loadWebTemplate('landing')">Landing</button>
+          <button class="chip" onclick="loadWebTemplate('portfolio')">Portfolio</button>
+          <button class="chip" onclick="loadWebTemplate('creator')">Creator Bio</button>
+          <button class="chip" onclick="loadWebTemplate('pricing')">Pricing</button>
+          <button class="chip" onclick="loadWebTemplate('blank')">Blank</button>
+        </div>
+        <textarea id="webPrompt" rows="2" placeholder="Describe your website (or edit instruction, e.g. 'Add dark red navbar & pricing cards')"></textarea>
+        <div class="btn-row" style="margin-top:6px;">
+          <button class="primary-btn" style="margin:0;" onclick="buildWebsiteAi(false)">BUILD SITE (AI)</button>
+          <button class="secondary-btn" style="margin:0;" onclick="buildWebsiteAi(true)">REFINE CODE</button>
+        </div>
+        <div id="webStatus" style="font-size:9px;color:#94a3b8;margin-top:5px;">Pick an offline template or describe a site to generate.</div>
+      </div>
+
+      <div class="card">
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="mini-btn active" id="webViewPrev" style="flex:1;" onclick="setWebView('preview')">PREVIEW</button>
+          <button class="mini-btn" id="webViewCode" style="flex:1;" onclick="setWebView('code')">CODE</button>
+          <button class="mini-btn" id="webViewSplit" style="flex:1;" onclick="setWebView('split')">SPLIT</button>
+          <button class="mini-btn" id="webDeskBtn" onclick="toggleWebViewport()">360px</button>
+          <button class="mini-btn" onclick="refreshWebPreview()">↻</button>
+        </div>
+        <div id="webPreviewWrap" style="width:100%;overflow-x:auto;background:#02040a;border-radius:8px;padding:2px;">
+          <iframe id="webPreviewFrame" sandbox="allow-scripts allow-forms" style="width:100%;height:300px;border:1px solid rgba(239,68,68,0.35);border-radius:7px;background:#fff;display:block;"></iframe>
+        </div>
+        <textarea id="webCode" rows="10" style="display:none;margin-top:6px;font-size:10px;" placeholder="<!DOCTYPE html>..." oninput="scheduleWebPreview()"></textarea>
+        <div class="btn-row" style="margin-top:7px;">
+          <button class="secondary-btn" style="margin:0;" onclick="saveSiteHtml()">SAVE .HTML</button>
+          <button class="primary-btn" style="margin:0;" onclick="exportSiteZip()">EXPORT .ZIP SITE</button>
+        </div>
+        <div style="font-size:9px;color:#64748b;margin-top:5px;">Preview runs isolated (sandboxed from app bridge). .ZIP splits into index.html + style.css + script.js + README.txt ready for Netlify Drop, GitHub Pages, or Vercel.</div>
+      </div>
+    </div>
   </section>
 
   <!-- 4. RAG MEMORY WORKSPACES & GRAPH -->
@@ -596,7 +638,7 @@
   window.pState = pState;
 
   const MODES = {
-    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'VOICE LOCK · CONTACTS · READ SCREEN' },
+    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'VOICE LOCK · CONTACTS · READ SCREEN · WEB' },
     listening: { speed: 0.04,  pulse: 0.13, color: [248,113,113], sub: 'LISTENING · SPEAK NOW' },
     thinking:  { speed: 0.085, pulse: 0.13, color: [245,158,11],  sub: 'AGENT LOOP & POLICY CHECK' },
     speaking:  { speed: 0.06,  pulse: 0.18, color: [239,68,68],   sub: 'STREAMING TTS · TAP STOP TTS' },
@@ -1091,6 +1133,200 @@
   };
   window.onGrowthAiResult = txt => { document.getElementById('ytAiBox').textContent = txt; };
 
+  // ---- STUDIO: WEB BUILDER & SANDBOXED LIVE PREVIEW ----
+  const WEB_TEMPLATES = {
+    landing: `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NextGen Launch</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif}
+  body{background:#090b14;color:#f8fafc;line-height:1.5}
+  nav{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #1e293b}
+  .logo{font-weight:800;letter-spacing:1.5px;color:#ef4444}
+  .hero{padding:52px 20px;text-align:center;background:radial-gradient(circle at 50% 0,#3b0a14,#090b14 68%)}
+  h1{font-size:32px;margin-bottom:12px;line-height:1.15}
+  p{color:#94a3b8;max-width:460px;margin:0 auto 22px}
+  .btn{display:inline-block;background:#ef4444;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;border:none;cursor:pointer}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;padding:24px 20px;max-width:860px;margin:0 auto}
+  .card{background:#111626;border:1px solid #1e293b;border-radius:12px;padding:18px}
+  .card h3{color:#f87171;margin-bottom:6px}
+</style>
+</head>
+<body>
+  <nav><div class="logo">NOVA STUDIO</div><button class="btn" style="padding:8px 14px;font-size:13px" onclick="alert('Thanks for tapping!')">Get Started</button></nav>
+  <section class="hero">
+    <h1>Build Faster. Launch Smarter.</h1>
+    <p>A sharp, mobile-first landing page ready to customize and publish anywhere in seconds.</p>
+    <button class="btn" id="ctaBtn">Start Free Today</button>
+  </section>
+  <section class="grid">
+    <div class="card"><h3>Fast</h3><p>Zero bloat. Pure responsive HTML, CSS &amp; JS.</p></div>
+    <div class="card"><h3>Mobile Ready</h3><p>Looks great on phones, tablets, and desktops.</p></div>
+    <div class="card"><h3>Deploy Anywhere</h3><p>Drop the ZIP onto Netlify, GitHub Pages, or Vercel.</p></div>
+  </section>
+  <script>
+    document.getElementById('ctaBtn').addEventListener('click',function(){this.textContent='You are in! ✓';});
+  <\/script>
+</body>
+</html>`,
+    portfolio: `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creator Portfolio</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+  body{background:#0b0f19;color:#f1f5f9;padding:24px}
+  .wrap{max-width:720px;margin:0 auto}
+  .badge{display:inline-block;font-size:11px;padding:4px 10px;border-radius:999px;background:rgba(239,68,68,.18);color:#fca5a5;margin-bottom:10px}
+  h1{font-size:30px;margin-bottom:8px}
+  .sub{color:#94a3b8;margin-bottom:24px}
+  .work{display:grid;gap:14px}
+  .item{background:#121829;border:1px solid #1e293b;border-radius:12px;padding:18px}
+  .item h3{margin-bottom:4px;color:#fff}
+  .item p{color:#94a3b8;font-size:14px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">AVAILABLE FOR PROJECTS</span>
+    <h1>Hey, I’m Alex.</h1>
+    <p class="sub">Developer, designer &amp; content creator building clean digital products.</p>
+    <div class="work">
+      <div class="item"><h3>Project Alpha</h3><p>High-converting SaaS web app with interactive dashboards.</p></div>
+      <div class="item"><h3>Creator Kit</h3><p>Automation tools helping YouTube creators edit &amp; rank faster.</p></div>
+      <div class="item"><h3>Contact</h3><p>Email: hello@example.com · Instagram: @yourhandle</p></div>
+    </div>
+  </div>
+</body>
+</html>`,
+    creator: `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creator Links</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+  body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(160deg,#1a070d,#050811 65%);color:#f8fafc}
+  .box{width:100%;max-width:380px;text-align:center}
+  .avatar{width:84px;height:84px;margin:0 auto 14px;border-radius:50%;background:linear-gradient(135deg,#ef4444,#7f1d1d);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800}
+  h1{font-size:22px;margin-bottom:6px}
+  p{color:#94a3b8;font-size:14px;margin-bottom:20px}
+  a{display:block;padding:13px;margin-bottom:10px;border-radius:12px;background:#111827;border:1px solid rgba(239,68,68,.38);color:#fff;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="avatar">U</div>
+    <h1>@YourChannel</h1>
+    <p>Tech, AI Tutorials &amp; Daily Shorts</p>
+    <a href="https://youtube.com">▶ Latest YouTube Video</a>
+    <a href="https://instagram.com">📷 Follow on Instagram</a>
+    <a href="mailto:hello@example.com">✉ Business Inquiries</a>
+  </div>
+</body>
+</html>`,
+    pricing: `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plans &amp; Pricing</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+  body{background:#070a12;color:#f1f5f9;padding:28px 16px;text-align:center}
+  h1{margin-bottom:6px}.sub{color:#94a3b8;margin-bottom:22px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;max-width:760px;margin:0 auto}
+  .plan{background:#111626;border:1px solid #1f2937;border-radius:14px;padding:22px}
+  .plan.pop{border-color:#ef4444;box-shadow:0 0 24px rgba(239,68,68,.2)}
+  .price{font-size:32px;font-weight:800;margin:10px 0;color:#fff}
+  ul{list-style:none;color:#94a3b8;font-size:14px;margin:14px 0 18px}li{margin:6px 0}
+  button{width:100%;padding:10px;border-radius:8px;border:none;background:#ef4444;color:#fff;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+  <h1>Simple Pricing</h1><p class="sub">Pick the plan that fits your launch.</p>
+  <div class="grid">
+    <div class="plan"><h3>Starter</h3><div class="price">₹0</div><ul><li>1 Website</li><li>Basic Support</li></ul><button>Choose Free</button></div>
+    <div class="plan pop"><h3>Pro</h3><div class="price">₹499</div><ul><li>Unlimited Sites</li><li>Priority Support</li><li>Custom Domain</li></ul><button>Go Pro</button></div>
+    <div class="plan"><h3>Studio</h3><div class="price">₹1499</div><ul><li>Team Access</li><li>Analytics Pack</li></ul><button>Contact Us</button></div>
+  </div>
+</body>
+</html>`,
+    blank: `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>My Website</title>\n<style>\n  body{font-family:system-ui,sans-serif;padding:24px;background:#0b0f19;color:#f8fafc}\n</style>\n</head>\n<body>\n  <h1>Hello World</h1>\n  <p>Edit this HTML and watch the live preview update.</p>\n</body>\n</html>`
+  };
+  let webPreviewTimer = null;
+  let webDesktopMode = false;
+  window.loadWebTemplate = key => {
+    const html = WEB_TEMPLATES[key] || WEB_TEMPLATES.blank;
+    document.getElementById('webCode').value = html;
+    document.getElementById('webStatus').textContent = 'Loaded offline template: ' + key;
+    window.refreshWebPreview();
+    window.setWebView('preview');
+  };
+  window.refreshWebPreview = () => {
+    const frame = document.getElementById('webPreviewFrame');
+    if (frame) frame.srcdoc = document.getElementById('webCode').value || '';
+  };
+  window.scheduleWebPreview = () => {
+    clearTimeout(webPreviewTimer);
+    webPreviewTimer = setTimeout(() => window.refreshWebPreview(), 380);
+  };
+  window.setWebView = mode => {
+    const wrap = document.getElementById('webPreviewWrap');
+    const code = document.getElementById('webCode');
+    wrap.style.display = (mode === 'code') ? 'none' : 'block';
+    code.style.display = (mode === 'preview') ? 'none' : 'block';
+    document.getElementById('webPreviewFrame').style.height = (mode === 'split') ? '210px' : '310px';
+    ['webViewPrev', 'webViewCode', 'webViewSplit'].forEach(id => document.getElementById(id).classList.remove('active'));
+    document.getElementById(mode === 'preview' ? 'webViewPrev' : (mode === 'code' ? 'webViewCode' : 'webViewSplit')).classList.add('active');
+  };
+  window.toggleWebViewport = () => {
+    webDesktopMode = !webDesktopMode;
+    document.getElementById('webPreviewFrame').style.width = webDesktopMode ? '920px' : '100%';
+    document.getElementById('webDeskBtn').textContent = webDesktopMode ? 'DESK' : '360px';
+  };
+  window.buildWebsiteAi = refine => {
+    const p = document.getElementById('webPrompt').value.trim();
+    if (!p) { showToast('Describe what website to build (or change).'); return; }
+    if (!hasNative) { showToast('Android native bridge required for AI build.'); return; }
+    const existing = refine ? document.getElementById('webCode').value : '';
+    document.getElementById('webStatus').textContent = refine ? 'AI refining your website...' : 'AI generating full responsive website...';
+    UltronNative.aiBuildWebsite(p, existing);
+  };
+  window.onWebGenerated = html => {
+    document.getElementById('webCode').value = html;
+    document.getElementById('webStatus').textContent = 'Generated ' + html.length + ' chars · Live preview updated!';
+    window.refreshWebPreview();
+    window.setWebView('preview');
+  };
+  window.onWebBuildError = msg => {
+    document.getElementById('webStatus').textContent = msg;
+    showToast(msg);
+  };
+  window.onWebDone = () => { if (!killEngaged) setState('idle'); };
+  window.onOpenWebBuilder = promptTxt => {
+    window.goStudio('web');
+    document.getElementById('webPrompt').value = promptTxt || '';
+    if (promptTxt && hasNative) window.buildWebsiteAi(false);
+  };
+  window.saveSiteHtml = () => {
+    if (!hasNative) return;
+    const html = document.getElementById('webCode').value;
+    if (!html.trim()) { showToast('Generate or pick a template first.'); return; }
+    const name = (document.getElementById('webSiteName').value.trim() || 'index').replace(/[^a-zA-Z0-9._-]/g, '_');
+    UltronNative.saveWebsiteHtml(name.endsWith('.html') ? name : name + '.html', html);
+  };
+  window.exportSiteZip = () => {
+    if (!hasNative) return;
+    const html = document.getElementById('webCode').value;
+    if (!html.trim()) { showToast('Generate or pick a template first.'); return; }
+    const name = document.getElementById('webSiteName').value.trim() || 'ultron_website';
+    UltronNative.exportWebsiteZip(name, html, name.replace(/[^a-zA-Z0-9._-]/g, '_') + '.zip');
+  };
+  window.loadWebTemplate('landing');
+
   // ---- CHAT ----
   window.quickCmd = txt => { document.getElementById('chatInput').value = txt; sendChat(); };
   window.sendChat = () => {
@@ -1101,14 +1337,13 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v6.1.0:\n' +
-        '• CONTACTS CALL/SMS: "call Rahul", "Rahul ko call karo", "sms Mom hi" (opens dialer/SMS to confirm)\n' +
-        '• READ SCREEN + NEON RED GLOW: "read screen", "screen padho", or Share any screenshot to Ultron\n' +
-        '• OWNER VOICE LOCK: 20-dim voiceprint gate; OFF/Clear needs Fingerprint or PIN\n' +
-        '• HINGLISH OFFLINE: battery batao, torch chalu/band karo, kholo youtube, volume badhao/kam karo, yaad rakho k = v\n' +
-        '• STUDIO → VIDEO: 15m Radar (60% audio + 40% scene cuts) + Single .ZIP Upload Kit\n' +
-        '• STUDIO → GROWTH: Google Trends + YouTube Keyword Miner + 0–100 score + AI optimizer\n' +
-        '• RAG: 128-dim word+trigram search + AI digest compression + 16-fact cluster graph', 'HELP', false);
+        'PROJECT ULTRON v6.2.0:\n' +
+        '• STUDIO → WEB: AI Website Builder + offline templates + sandboxed live preview + .HTML / .ZIP export\n' +
+        '• CONTACTS CALL/SMS: "call Rahul", "Rahul ko call karo", "sms Mom hi"\n' +
+        '• READ SCREEN + NEON RED GLOW: "read screen", "screen padho", or Share screenshot\n' +
+        '• OWNER VOICE LOCK: 20-dim voiceprint; OFF/Clear needs Fingerprint or PIN\n' +
+        '• STUDIO → DOCS / PHOTO / VIDEO (15m Radar + ZIP) / GROWTH (Trends + YT Keywords)\n' +
+        '• RAG: 128-dim search + AI compress + 16-fact cluster graph', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
@@ -1262,7 +1497,7 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.1 PRO'));
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.2 PRO'));
     syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
     liveGlowPref = cfg.liveGlowEnabled !== false;
     const gChk = document.getElementById('cfgLiveGlow');
@@ -1367,7 +1602,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v6.1.0 online, Boss!\nNEW:\n• Call & SMS by Contact Name ("call Rahul", "Rahul ko call karo", "sms Mom hi" — picker if multiple match)\n• Read Screen (opt-in read-only Accessibility Service or Share screenshot)\n• Neon Red Live Border Glow around all 4 screen edges whenever Ultron is listening, thinking, speaking, or reading your screen!', 'ULTRON // v6.1.0', false);
+  addMsg('bot', 'Project Ultron v6.2.0 online, Boss!\nNEW:\n• STUDIO → WEB: AI Website Builder (prompt → build/refine)\n• 5 offline starter templates (Landing, Portfolio, Creator Bio, Pricing, Blank)\n• Sandboxed Live Preview (Mobile 360px / Desktop / Split Code view)\n• Export single .HTML or multi-file .ZIP (index.html + style.css + script.js + README)\n• Shortcut: "build website ..." or "website banao ..."', 'ULTRON // v6.2.0', false);
 })();
 </script>
 </body>

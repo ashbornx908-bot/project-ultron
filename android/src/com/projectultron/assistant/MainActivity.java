@@ -76,6 +76,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_ENROLL_AUDIO = 1017;
     private static final int REQ_CONTACTS_CALL = 1018;
     private static final int REQ_CONTACTS_SMS = 1019;
+    private static final int REQ_SAVE_SITE_ZIP = 1020;
 
     private static final int MAX_TOOL_STEPS = 4;
 
@@ -127,6 +128,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private String pendingKitMetaText = "";
     private String pendingContactName = "";
     private String pendingSmsBody = "";
+    private String pendingSiteHtml = "";
+    private String pendingSiteName = "";
     private String lastUtteranceId = "";
     private boolean appUnlocked = false;
 
@@ -140,7 +143,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         db = new UltronDbHelper(this);
         auto = new AutomationEngine(this);
         ReminderReceiver.ensureChannel(this);
-        db.logAudit("SYSTEM", "app_boot", "v6.1.0 full stack", "android-runtime", "ok");
+        db.logAudit("SYSTEM", "app_boot", "v6.2.0 full stack", "android-runtime", "ok");
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -843,6 +846,29 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
 
+        if (requestCode == REQ_SAVE_SITE_ZIP && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri outUri = data.getData();
+            final String html = pendingSiteHtml;
+            final String sName = pendingSiteName;
+            pendingSiteHtml = "";
+            pendingSiteName = "";
+            emitEvent("onStudioToast", "Packaging website .ZIP (index.html + CSS + JS)...");
+            executor.execute(() -> {
+                try {
+                    byte[] zipBytes = WebSitePackager.buildSiteZipBytes(html, sName);
+                    try (OutputStream os = getContentResolver().openOutputStream(outUri)) {
+                        if (os == null) throw new IllegalStateException("Could not open destination .zip file.");
+                        os.write(zipBytes);
+                    }
+                    db.logAudit("STUDIO", "web_zip_export", sName + " (" + zipBytes.length + "B)", "operator", "ok");
+                    emitEvent("onStudioToast", "Website .ZIP saved! (" + (zipBytes.length / 1024) + " KB)");
+                } catch (Exception ex) {
+                    emitEvent("onStudioToast", "Website ZIP failed: " + ex.getMessage());
+                }
+            });
+            return;
+        }
+
         if (requestCode == REQ_CAMERA && resultCode == RESULT_OK) {
             Bitmap bmp = null;
             File captured = pendingPhotoFile;
@@ -1316,6 +1342,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return UltronScreenService.isActive()
                 ? "Neon Red border LIVE — switch to the app you want me to read (4s)..."
                 : "Enable Accessibility → 'Ultron Read Screen' first, or share any screenshot to Ultron.";
+        }
+        // Website Builder shortcut (EN + Hinglish)
+        Matcher webReq = Pattern.compile("^(?:build|make|create)\\s+(?:a\\s+)?website(?:\\s+for)?\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (!webReq.find()) webReq = Pattern.compile("^website\\s+banao\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (webReq.find()) {
+            String sitePrompt = webReq.group(1).trim();
+            emitEvent("onOpenWebBuilder", sitePrompt);
+            return "Opening STUDIO → WEB builder for: " + sitePrompt;
         }
         Matcher copy = Pattern.compile("^copy\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (copy.find()) return auto.copyToClipboard(copy.group(1));
@@ -1883,6 +1917,74 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             });
         }
 
+        // ---- v6.2.0 STUDIO: AI Website Builder & Live Preview ----
+        @JavascriptInterface
+        public void aiBuildWebsite(String userPrompt, String existingHtml) {
+            executor.execute(() -> {
+                String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+                if (apiKey.isEmpty()) {
+                    emitEvent("onWebBuildError", "Add your Gemini API key in CONFIG to generate custom AI websites (or use the offline templates!).");
+                    return;
+                }
+                emitJs("setState('thinking', 'BUILDING WEBSITE...')");
+                try {
+                    String model = prefs.getString(KEY_MODEL, "gemini-2.5-flash");
+                    String base = existingHtml == null ? "" : existingHtml.trim();
+                    String prompt = base.isEmpty()
+                        ? ("Build a modern, responsive, mobile-first single-file website strictly matching this request:\n" +
+                           userPrompt + "\n\n" +
+                           "Requirements:\n" +
+                           "- Return ONLY complete valid HTML starting with <!DOCTYPE html> (no markdown fences, no commentary).\n" +
+                           "- Put all CSS in a single <style> block and all interactive JS in a single <script> block at the end.\n" +
+                           "- Use clean modern typography, crisp spacing, smooth hover/click states, and zero external paid assets or broken image URLs (use CSS gradients or inline SVG icons/illustrations instead).\n" +
+                           "- Ensure it looks sharp on both phone (360px) and desktop screens.")
+                        : ("Update and refine this existing single-file HTML website strictly following the instruction below:\n" +
+                           "Instruction: " + userPrompt + "\n\n" +
+                           "Return ONLY the complete updated HTML starting with <!DOCTYPE html> (no markdown fences, no explanation).\n" +
+                           "Keep CSS inside a single <style> block and JS inside a single <script> block.\n\n" +
+                           "Current HTML:\n" + base);
+                    JSONObject body = new JSONObject().put("contents",
+                        new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
+                    JSONObject resp = postGeminiJson(apiKey, model, body);
+                    String raw = resp.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                        .getJSONArray("parts").getJSONObject(0).getString("text");
+                    String cleanHtml = WebSitePackager.stripCodeFences(raw);
+                    db.logAudit("STUDIO", "web_ai_build", userPrompt, "operator", "ok");
+                    emitEvent("onWebGenerated", cleanHtml);
+                    emitEvent("onStudioToast", "Website ready! Live preview loaded.");
+                } catch (Exception e) {
+                    emitEvent("onWebBuildError", "Website build failed: " + SafetyGate.redactSecrets(e.getMessage()));
+                } finally {
+                    emitJs("window.onWebDone && window.onWebDone()");
+                }
+            });
+        }
+        @JavascriptInterface
+        public void saveWebsiteHtml(String filename, String html) {
+            pendingDocContent = html == null ? "" : html;
+            final String name = (filename == null || filename.trim().isEmpty()) ? "index.html" : filename.trim();
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("text/html");
+                i.putExtra(Intent.EXTRA_TITLE, name.endsWith(".html") ? name : (name + ".html"));
+                startActivityForResult(i, REQ_SAVE_DOC);
+            });
+        }
+        @JavascriptInterface
+        public void exportWebsiteZip(String siteName, String html, String filename) {
+            pendingSiteName = (siteName == null || siteName.trim().isEmpty()) ? "Ultron Website" : siteName.trim();
+            pendingSiteHtml = html == null ? "" : html;
+            final String name = (filename == null || filename.trim().isEmpty()) ? "ultron_website.zip" : filename.trim();
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/zip");
+                i.putExtra(Intent.EXTRA_TITLE, name.endsWith(".zip") ? name : (name + ".zip"));
+                startActivityForResult(i, REQ_SAVE_SITE_ZIP);
+            });
+        }
+
         // ---- v4.0.0 STUDIO: Photo Editor ----
         @JavascriptInterface
         public void pickPhotoForEdit() {
@@ -2109,7 +2211,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         emitEvent("onNativeReply", new JSONObject().put("reply", auto.webSearchWrapped(q)).put("mode", "WEB SEARCH").toString());
                         return;
                     }
-                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.1 ready, Boss. Add your Gemini API key in CONFIG for multi-step AI tools & OCR — or use offline EN/Hinglish commands (call Rahul, Rahul ko call karo, sms Mom hi, read screen, battery batao, torch chalu/band karo, kholo youtube, yaad rakho k = v).\",\"mode\":\"LOCAL\"}");
+                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.2 ready, Boss. Add your Gemini API key in CONFIG for AI Website Builder, tools & OCR — or use offline templates in STUDIO → WEB and EN/Hinglish commands (build website ..., website banao ..., call Rahul, read screen, battery batao, torch chalu/band karo, kholo youtube).\",\"mode\":\"LOCAL\"}");
                 } catch (Exception e) {
                     db.logAudit("PRIME", "agent_error", e.getMessage(), "auto", "error");
                     try { emitEvent("onNativeReply", new JSONObject().put("reply", "Error: " + SafetyGate.redactSecrets(e.getMessage())).put("mode", "ERROR").toString()); } catch (Exception ignored) {}
