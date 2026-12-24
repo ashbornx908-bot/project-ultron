@@ -182,9 +182,24 @@ def load_persona(persona_path: Path | None = None) -> str:
     return "You are ULTRON, a concise, safety-bounded local-first AI assistant."
 
 
+def is_serverless() -> bool:
+    """Return True when running inside a read-only serverless environment like Vercel."""
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+
 def resolve_path(rel_or_abs: str | Path) -> Path:
     p = Path(rel_or_abs)
     return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+
+def resolve_runtime_path(rel_or_abs: str | Path) -> Path:
+    """Resolve writable runtime paths (SQLite DB, workspace) to /tmp on serverless hosts."""
+    p = Path(rel_or_abs)
+    if p.is_absolute():
+        return p
+    if is_serverless():
+        return (Path("/tmp/project-ultron") / p).resolve()
+    return (BASE_DIR / p).resolve()
 
 
 def get_env_secret_values() -> list[str]:

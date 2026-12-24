@@ -22,7 +22,7 @@ from typing import Any, Awaitable, Callable
 
 from actuation.android_bridge import AndroidBridge, SmartHomeBridge
 from actuation.safe_math import safe_eval_math
-from core.config import redact_secrets, resolve_path
+from core.config import redact_secrets, resolve_runtime_path
 from core.safety import SafetyGate, hash_args, sanitize_workspace_path, wrap_untrusted_data
 from memory.long_term import MemoryStore
 from perception.vision_in import extract_ocr_text, resize_image_max_width
@@ -55,7 +55,7 @@ class ToolRegistry:
         self.safety_gate = safety_gate
         self.memory = memory
         self.settings = settings or {}
-        self.workspace_dir = resolve_path(
+        self.workspace_dir = resolve_runtime_path(
             self.settings.get("safety", {}).get("workspace_dir", "workspace")
         )
         self.workspace_dir.mkdir(parents=True, exist_ok=True)

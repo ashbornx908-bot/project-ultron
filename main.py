@@ -24,7 +24,15 @@ from typing import Any
 from actuation.android_bridge import RoboticsBridge
 from actuation.tools import ToolRegistry
 from actuation.voice_out import VoiceOutput
-from core.config import BASE_DIR, load_persona, load_settings, redact_secrets, resolve_path
+from core.config import (
+    BASE_DIR,
+    is_serverless,
+    load_persona,
+    load_settings,
+    redact_secrets,
+    resolve_path,
+    resolve_runtime_path,
+)
 from core.event_bus import EventBus
 from core.planner import ReActPlanner, decompose_goal
 from core.router import QueryRouter
@@ -48,7 +56,7 @@ class UltronSystem:
         self.safety_gate = SafetyGate(self.settings)
 
         mem_cfg = self.settings.get("memory", {})
-        resolved_db = Path(db_path) if db_path else resolve_path(mem_cfg.get("db_path", "memory/ultron.db"))
+        resolved_db = Path(db_path) if db_path else resolve_runtime_path(mem_cfg.get("db_path", "memory/ultron.db"))
         self.memory = MemoryStore(resolved_db)
         self.short_term = ShortTermMemory(max_turns=int(mem_cfg.get("short_term_max_turns", 18)))
 
@@ -265,6 +273,7 @@ class UltronSystem:
             "checks": checks,
             "plugin_count": len(self.tools.manifests()),
             "audio_backend": self.audio_in.available_backend(),
+            "serverless": is_serverless(),
             "llm_budget": self.router.budget_status(),
             "kill_switch": self.safety_gate.kill_switch.status(),
         }

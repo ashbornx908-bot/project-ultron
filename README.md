@@ -15,6 +15,15 @@ python3 main.py --serve       # Launch Red Reactor Orb HUD + FastAPI/WebSocket s
 
 > **Note:** Core modules include stdlib fallbacks for `python-dotenv`, `pyyaml`, and `httpx`, so Project Ultron runs immediately even on minimal Termux/Python 3.12 environments.
 
+## Deploy on Vercel
+
+This repository ships ready for Vercel Python Serverless (`vercel.json` + `api/index.py`):
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fashbornx908-bot%2Fproject-ultron&envDescription=Optional%20API%20keys%20(works%20in%20offline%20mock%20mode%20without%20them)&env=GEMINI_API_KEY)
+
+- Optional environment variable: `GEMINI_API_KEY` (works cleanly in offline mock mode if omitted)
+- In serverless mode (`VERCEL=1`), SQLite memory and workspace files automatically use `/tmp/project-ultron/` (ephemeral per warm container) and the HUD runs cleanly over REST without WebSockets.
+
 ## Architecture Map
 
 | Subsystem | Files | Purpose |

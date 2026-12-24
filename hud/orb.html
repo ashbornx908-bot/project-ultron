@@ -827,16 +827,18 @@
       badge.textContent = 'LIVE API';
       badge.classList.add('live');
       document.getElementById('latencyBadge').textContent = 'BUS: ' + data.event_bus_latency_ms + ' MS';
-      try {
-        const wsProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-        const ws = new WebSocket(wsProto + location.host + '/ws');
-        ws.onmessage = ev => {
-          const msg = JSON.parse(ev.data);
-          if (msg.topic === 'state.change' && msg.payload && msg.payload.state) {
-            setState(msg.payload.state, msg.payload.detail);
-          }
-        };
-      } catch (_) {}
+      if (!data.serverless) {
+        try {
+          const wsProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+          const ws = new WebSocket(wsProto + location.host + '/ws');
+          ws.onmessage = ev => {
+            const msg = JSON.parse(ev.data);
+            if (msg.topic === 'state.change' && msg.payload && msg.payload.state) {
+              setState(msg.payload.state, msg.payload.detail);
+            }
+          };
+        } catch (_) {}
+      }
     }).catch(() => {});
   }
 
