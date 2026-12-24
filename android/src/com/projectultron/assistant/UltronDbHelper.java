@@ -348,6 +348,78 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         return arr;
     }
 
+    public JSONArray listMemoriesByWorkspace(String workspace, int limit) {
+        if (workspace == null || workspace.trim().isEmpty() || "all".equalsIgnoreCase(workspace.trim())) {
+            return listMemoriesJson(limit);
+        }
+        JSONArray arr = new JSONArray();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, content, category, importance, created_at FROM memories WHERE lower(category)=? ORDER BY id DESC LIMIT ?",
+            new String[]{workspace.trim().toLowerCase(Locale.ROOT), String.valueOf(limit)}
+        );
+        try {
+            while (c.moveToNext()) {
+                arr.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("content", c.getString(1))
+                    .put("category", c.getString(2))
+                    .put("importance", c.getDouble(3))
+                    .put("created_at", c.getDouble(4)));
+            }
+        } catch (Exception ignored) {
+        } finally { c.close(); }
+        return arr;
+    }
+
+    /** Blueprint Part 6: Compress older non-digest memories into a concise digest fact. */
+    public String compressMemories(int keepRecent) {
+        List<Long> ids = new ArrayList<>();
+        List<String> snippets = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, content FROM memories WHERE category != 'digest' ORDER BY id ASC", null
+        );
+        try {
+            while (c.moveToNext()) {
+                ids.add(c.getLong(0));
+                snippets.add(c.getString(1));
+            }
+        } finally { c.close(); }
+
+        if (ids.size() <= keepRecent) {
+            return "Nothing to compress yet (" + ids.size() + " memories <= " + keepRecent + ").";
+        }
+        int cut = ids.size() - keepRecent;
+        StringBuilder sb = new StringBuilder("Compressed digest: ");
+        int start = Math.max(0, cut - 5);
+        for (int i = start; i < cut; i++) {
+            String s = snippets.get(i);
+            if (s.length() > 60) s = s.substring(0, 60) + "...";
+            if (i > start) sb.append(" | ");
+            sb.append(s);
+        }
+        addMemory(sb.toString(), "digest", 0.9);
+        SQLiteDatabase db = getWritableDatabase();
+        for (int i = 0; i < cut; i++) {
+            db.delete("memories", "id=?", new String[]{String.valueOf(ids.get(i))});
+        }
+        return "Compressed " + cut + " old memories into 1 digest.";
+    }
+
+    /** Returns knowledge graph nodes & edges from facts triples for Canvas visualization. */
+    public JSONObject getFactsGraphJson() throws Exception {
+        JSONArray facts = listFactsJson();
+        JSONObject wsCounts = new JSONObject();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT category, COUNT(*) FROM memories GROUP BY category", null
+        );
+        try {
+            while (c.moveToNext()) {
+                wsCounts.put(c.getString(0), c.getInt(1));
+            }
+        } finally { c.close(); }
+        return new JSONObject().put("facts", facts).put("workspaces", wsCounts);
+    }
+
     public String exportBackupJson() throws Exception {
         return new JSONObject()
             .put("version", 3)

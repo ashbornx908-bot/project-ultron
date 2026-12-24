@@ -26,6 +26,14 @@ public class BootReceiver extends BroadcastReceiver {
                     }
                 }
             }
+            android.content.SharedPreferences sp = ctx.getSharedPreferences(BriefingReceiver.PREFS, Context.MODE_PRIVATE);
+            if (sp.getBoolean(BriefingReceiver.KEY_BRIEFING_ON, false)) {
+                BriefingReceiver.scheduleDaily(
+                    ctx,
+                    sp.getInt(BriefingReceiver.KEY_BRIEFING_HOUR, 8),
+                    sp.getInt(BriefingReceiver.KEY_BRIEFING_MIN, 30)
+                );
+            }
         } catch (Exception ignored) {
         } finally {
             db.close();

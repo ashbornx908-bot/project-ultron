@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.projectultron.assistant"
-    android:versionCode="4"
-    android:versionName="4.0.0">
+    android:versionCode="5"
+    android:versionName="5.0.0">
 
     <uses-sdk
         android:minSdkVersion="24"
         android:targetSdkVersion="35" />
 
-    <!-- Core network, audio, camera & safe automation permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -24,16 +23,12 @@
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
     <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <intent>
-            <action android:name="android.media.action.IMAGE_CAPTURE" />
-        </intent>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
     </queries>
 
     <application
@@ -53,21 +48,29 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Deep-link QR pairing: ultron://pair?url=http://...&token=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ultron" android:host="pair" />
+            </intent-filter>
         </activity>
 
-        <!-- Zero-dependency FileProvider for full-resolution camera OCR/VLM photos -->
         <provider
             android:name=".UltronFileProvider"
             android:authorities="com.projectultron.assistant.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
 
-        <!-- Real background reminder notification receiver -->
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
 
-        <!-- Reschedule pending reminders after device reboot -->
+        <receiver
+            android:name=".BriefingReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
@@ -75,5 +78,30 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Home Screen Crimson Reactor Widget -->
+        <receiver
+            android:name=".UltronWidgetProvider"
+            android:exported="true"
+            android:label="Ultron Reactor">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ultron_widget_info" />
+        </receiver>
+
+        <!-- Quick Settings Notification-Shade Tile -->
+        <service
+            android:name=".UltronQuickTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Ultron Voice"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

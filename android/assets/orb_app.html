@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v4.0.0</title>
+<title>Project Ultron v5.0.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -332,15 +332,16 @@
       </div>
 
       <div class="card">
-        <div class="head"><span>CLIP RANKING &amp; SHORTS SPLITTER</span><button class="del-btn" onclick="rankClipsNow()">SORT</button></div>
-        <div class="composer">
+        <div class="head"><span>VIRAL CLIP RADAR (AUDIO PEAKS)</span><button class="del-btn" onclick="rankClipsNow()">SORT</button></div>
+        <div class="composer" style="margin-bottom:6px;">
           <select id="chunkSec" style="flex:1;">
             <option value="15">15s Quick Clips</option>
             <option value="30" selected>30s Shorts Clips</option>
             <option value="60">60s Reels Clips</option>
           </select>
-          <button class="mini-btn" onclick="resplitClips()">SPLIT</button>
+          <button class="mini-btn mic" onclick="runRadarScan()">RADAR SCAN</button>
         </div>
+        <button class="primary-btn" style="margin-bottom:4px;" onclick="runOneFlowKit()">ONE-FLOW: TOP CLIP → THUMB → SEO KIT</button>
         <div id="clipList"></div>
       </div>
     </div>
@@ -385,24 +386,61 @@
     </div>
   </section>
 
-  <!-- 4. RAG MEMORY -->
+  <!-- 4. RAG MEMORY WORKSPACES & GRAPH -->
   <section id="scr-memory" class="screen">
-    <div class="section-title">SEMANTIC VECTOR MEMORY (INLINE EDITABLE)</div>
+    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
+      <span>MEMORY WORKSPACES &amp; GRAPH</span>
+      <button class="del-btn" onclick="compressMemNow()">COMPRESS</button>
+    </div>
+    <div class="chips" id="wsChips">
+      <button class="chip" style="border-color:#ef4444;color:#fecaca;" onclick="setWs('all', this)">All</button>
+      <button class="chip" onclick="setWs('youtube', this)">YouTube</button>
+      <button class="chip" onclick="setWs('coding', this)">Coding</button>
+      <button class="chip" onclick="setWs('personal', this)">Personal</button>
+      <button class="chip" onclick="setWs('study', this)">Study</button>
+    </div>
     <div class="composer">
-      <input id="memInput" type="text" placeholder="Store a non-secret note...">
+      <input id="memInput" type="text" placeholder="Save note to selected workspace...">
       <button class="send-btn" onclick="saveMemoryNote()">SAVE</button>
     </div>
     <div class="composer">
       <input id="memSearch" type="text" placeholder="Semantic cosine search..." oninput="searchMem()">
-      <button class="mini-btn" onclick="loadMemories()">ALL</button>
+      <button class="mini-btn" onclick="toggleGraph()">GRAPH</button>
     </div>
+    <canvas id="graphCanvas" width="360" height="145" style="display:none;width:100%;height:145px;background:#02050c;border:1px solid rgba(239,68,68,0.28);border-radius:8px;flex-shrink:0;"></canvas>
     <div class="scroll-list" id="memoryList"></div>
   </section>
 
   <!-- 5. CONFIG / VAULT / AUDIT -->
   <section id="scr-settings" class="screen">
     <div class="scroll-list">
-      <div class="section-title">AI ENGINE &amp; VOICE</div>
+      <div class="section-title">CREATOR LANGUAGE &amp; VOICE (INDIA READY)</div>
+      <div class="card">
+        <div class="field"><label>VOICE &amp; SCRIPT LANGUAGE</label>
+          <select id="cfgLang" onchange="changeLang()">
+            <option value="en-IN">English (India · en-IN)</option>
+            <option value="hinglish">Hinglish (Hindi in Roman script)</option>
+            <option value="hi-IN">Hindi (हिन्दी · hi-IN)</option>
+            <option value="en-GB">English (UK · Ryan style)</option>
+            <option value="en-US">English (US)</option>
+          </select>
+        </div>
+        <div class="toggle-row"><span>Speak Replies (Clause-Streaming TTS)</span><input id="cfgVoice" type="checkbox" checked></div>
+        <div class="toggle-row"><span>Hands-Free Voice Loop</span><input id="cfgHandsFree" type="checkbox"></div>
+      </div>
+
+      <div class="section-title">DAILY PROACTIVE CREATOR BRIEFING</div>
+      <div class="card">
+        <div class="toggle-row"><span>Enable Daily Notification Briefing</span><input id="cfgBriefOn" type="checkbox"></div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="flex:1;margin:0;"><label>HOUR (0-23)</label><input id="cfgBriefH" type="number" min="0" max="23" value="8"></div>
+          <div class="field" style="flex:1;margin:0;"><label>MIN (0-59)</label><input id="cfgBriefM" type="number" min="0" max="59" value="30"></div>
+          <div class="field" style="flex:1;margin:0;"><label>GEO</label><input id="cfgBriefGeo" type="text" maxlength="2" value="IN"></div>
+        </div>
+        <button class="secondary-btn" onclick="saveBriefingCfg()">SAVE DAILY BRIEFING</button>
+      </div>
+
+      <div class="section-title">AI ENGINE &amp; BACKEND PAIRING</div>
       <div class="card">
         <div class="field"><label>GEMINI API KEY (PRIVATE ON DEVICE)</label><input id="cfgKey" type="password" placeholder="AIza... (optional)"></div>
         <div class="field"><label>MODEL</label>
@@ -414,9 +452,9 @@
         <div class="field"><label>MACRODROID WEBHOOK URL</label><input id="cfgMacro" type="text" placeholder="https://trigger.macrodroid.com/..."></div>
         <div class="field"><label>HOME ASSISTANT URL</label><input id="cfgHaUrl" type="text" placeholder="http://192.168.1.50:8123"></div>
         <div class="field"><label>HOME ASSISTANT TOKEN</label><input id="cfgHaToken" type="password" placeholder="Long-lived token"></div>
-        <div class="field"><label>PC / TERMUX BACKEND URL</label><input id="cfgBackend" type="text" placeholder="http://192.168.1.50:8765"></div>
-        <div class="toggle-row"><span>Speak Replies (Clause-Streaming TTS)</span><input id="cfgVoice" type="checkbox" checked></div>
-        <div class="toggle-row"><span>Hands-Free Voice Loop</span><input id="cfgHandsFree" type="checkbox"></div>
+        <div class="field"><label>PC / TERMUX BACKEND URL (OR SCAN ultron://pair QR)</label><input id="cfgBackend" type="text" placeholder="http://192.168.1.50:8765"></div>
+        <div class="field"><label>BACKEND BEARER TOKEN (OPTIONAL)</label><input id="cfgBackendTok" type="password" placeholder="Matches ULTRON_API_TOKEN"></div>
+        <button class="secondary-btn" onclick="pairTest()">PAIR / TEST PC BACKEND</button>
         <button class="primary-btn" onclick="saveSettings()">SAVE SETTINGS</button>
         <button class="secondary-btn" onclick="clearKey()">REMOVE SAVED API KEYS</button>
       </div>
@@ -728,13 +766,36 @@
     document.getElementById('clipEnd').value = Math.min(30, meta.duration_sec || 30);
     videoClips = meta.clips || [];
     renderClips();
-    showToast('Video analyzed — ' + videoClips.length + ' candidate clips ready.');
+    showToast('Audio peaks scanned — ' + videoClips.length + ' clips ranked!');
   };
-  window.resplitClips = () => {
+  window.runRadarScan = () => {
     if (!hasNative) return;
     const sec = parseInt(document.getElementById('chunkSec').value || '30', 10);
-    videoClips = JSON.parse(UltronNative.suggestVideoClips(sec));
+    UltronNative.scanVideoHighlights(sec);
+  };
+  window.onClipsRanked = jsonStr => {
+    videoClips = JSON.parse(jsonStr || '[]');
     renderClips();
+    showToast('Radar ranked ' + videoClips.length + ' clips by audio energy!');
+  };
+  window.grabThumb = startSec => {
+    if (!hasNative) return;
+    UltronNative.grabVideoThumbnail(startSec);
+    window.switchStudio('photo');
+  };
+  window.runOneFlowKit = () => {
+    if (!videoClips.length) { showToast('Upload a video first.'); return; }
+    const top = videoClips[0];
+    document.getElementById('clipStart').value = top.start_sec;
+    document.getElementById('clipEnd').value = top.end_sec;
+    document.getElementById('ytDur').value = Math.max(5, Math.round(top.end_sec - top.start_sec));
+    document.getElementById('ytFmt').value = (top.end_sec - top.start_sec <= 65) ? 'short' : 'long';
+    if (hasNative) {
+      UltronNative.grabVideoThumbnail(top.start_sec + 1.0);
+      UltronNative.fetchTrendingTopics(document.getElementById('trendGeo').value);
+    }
+    window.switchStudio('growth');
+    showToast(`One-Flow ready: Top clip ${top.start_sec}s–${top.end_sec}s → thumb in PHOTO + trends in GROWTH!`);
   };
   function clipTotal(cl) {
     return Math.round(((cl.hook * 0.35) + (cl.pacing * 0.25) + (cl.clarity * 0.20) + (cl.relevance * 0.20)) * 10);
@@ -758,6 +819,7 @@
           <span>#${i+1} ${esc(cl.label)} (${cl.start_sec}s–${cl.end_sec}s)</span>
           <span id="cs_${i}" style="color:#10b981;">${clipTotal(cl)}/100</span>
         </div>
+        ${cl.energy !== undefined ? `<div style="font-size:9px;color:#94a3b8;margin-top:2px;">Audio Peak Energy: ${Math.round(cl.energy * 100)}%</div>` : ''}
         <div class="clip-scores">
           <label>HOOK<input type="number" min="1" max="10" value="${cl.hook}" onchange="updateClipScore(${i},'hook',this.value)"></label>
           <label>PACE<input type="number" min="1" max="10" value="${cl.pacing}" onchange="updateClipScore(${i},'pacing',this.value)"></label>
@@ -765,10 +827,10 @@
           <label>REL<input type="number" min="1" max="10" value="${cl.relevance}" onchange="updateClipScore(${i},'relevance',this.value)"></label>
         </div>
         <div class="btn-row">
-          <button class="mini-btn" style="flex:1;" onclick="useClip(${cl.start_sec},${cl.end_sec})">LOAD RANGE</button>
+          <button class="mini-btn" style="flex:1;" onclick="grabThumb(${cl.start_sec})">THUMB</button>
           <button class="mini-btn mic" style="flex:1;" onclick="useClip(${cl.start_sec},${cl.end_sec});exportClip(false)">EXPORT MP4</button>
         </div>
-      </div>`).join('') || '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Upload a video to auto-split &amp; rank clips.</div>';
+      </div>`).join('') || '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Upload a video to run Viral Clip Radar.</div>';
   }
 
   // ---- STUDIO: GROWTH & TRENDS ----
@@ -866,13 +928,57 @@
   };
 
   // ---- RAG MEMORY (INLINE EDITABLE) ----
+  let currentWs = 'all';
+  window.setWs = (ws, btn) => {
+    currentWs = ws;
+    document.querySelectorAll('#wsChips .chip').forEach(c => { c.style.borderColor = ''; c.style.color = ''; });
+    if (btn) { btn.style.borderColor = '#ef4444'; btn.style.color = '#fecaca'; }
+    loadMemories();
+  };
   window.saveMemoryNote = () => {
     const inp = document.getElementById('memInput'), txt = inp.value.trim();
     if (!txt || !hasNative) return; inp.value = '';
-    const res = JSON.parse(UltronNative.addMemory(txt, 'note'));
+    const cat = currentWs === 'all' ? 'note' : currentWs;
+    const res = JSON.parse(UltronNative.addMemory(txt, cat));
     if (!res.ok) showToast(res.error);
     loadMemories();
   };
+  window.compressMemNow = () => {
+    if (!hasNative) return;
+    showToast(UltronNative.compressMemories(8));
+    loadMemories();
+  };
+  window.toggleGraph = () => {
+    const cv = document.getElementById('graphCanvas');
+    const show = cv.style.display === 'none';
+    cv.style.display = show ? 'block' : 'none';
+    if (show) drawKnowledgeGraph();
+  };
+  function drawKnowledgeGraph() {
+    if (!hasNative) return;
+    const data = JSON.parse(UltronNative.getFactsGraph());
+    const cv = document.getElementById('graphCanvas'), c = cv.getContext('2d');
+    c.clearRect(0, 0, cv.width, cv.height);
+    const facts = (data.facts || []).slice(0, 8);
+    if (!facts.length) {
+      c.fillStyle = '#94a3b8'; c.font = '11px monospace'; c.textAlign = 'center';
+      c.fillText('Use /remember key = value to build your graph', cv.width / 2, cv.height / 2);
+      return;
+    }
+    const cxG = cv.width / 2, cyG = cv.height / 2;
+    c.fillStyle = '#ef4444'; c.beginPath(); c.arc(cxG, cyG, 10, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.font = 'bold 9px monospace'; c.textAlign = 'center'; c.fillText('YOU', cxG, cyG + 3);
+    facts.forEach((f, i) => {
+      const a = (i / facts.length) * Math.PI * 2 - Math.PI / 2;
+      const nx = cxG + Math.cos(a) * 112, ny = cyG + Math.sin(a) * 48;
+      c.strokeStyle = 'rgba(239,68,68,0.45)'; c.lineWidth = 1.2;
+      c.beginPath(); c.moveTo(cxG, cyG); c.lineTo(nx, ny); c.stroke();
+      c.fillStyle = '#0f172a'; c.strokeStyle = '#f87171';
+      c.beginPath(); c.arc(nx, ny, 7, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#e2e8f0'; c.font = '9px monospace';
+      c.fillText((f.subject + ': ' + f.object).slice(0, 18), nx, ny + 18);
+    });
+  }
   window.editMem = (id, oldTxt) => {
     const next = prompt('Edit memory note:', oldTxt);
     if (next && next.trim() && hasNative) {
@@ -889,28 +995,51 @@
       <button class="del-btn" onclick="delMem(${m.id})">DEL</button></div></div>${esc(m.content)}</div>`
     ).join('') : '<div class="card">No matching memories.</div>';
   }
-  window.loadMemories = () => renderMemCards(hasNative ? JSON.parse(UltronNative.getMemories()) : []);
+  window.loadMemories = () => renderMemCards(hasNative ? JSON.parse(UltronNative.getMemoriesByWorkspace(currentWs)) : []);
   window.searchMem = () => { const q = document.getElementById('memSearch').value.trim(); if (!q) return loadMemories(); if (hasNative) renderMemCards(JSON.parse(UltronNative.searchMemory(q))); };
 
-  // ---- AUDIT & SETTINGS ----
+  // ---- AUDIT, BRIEFING, PAIRING & SETTINGS ----
   window.loadAudit = () => {
     const items = hasNative ? JSON.parse(UltronNative.getAudit()) : [];
     document.getElementById('auditList').innerHTML = items.map(e =>
       `<div style="border-bottom:1px solid rgba(148,163,184,0.12);padding:5px 0;font-size:10px;"><b>${esc(e.tool_name)}</b> [${esc(e.status)}] · ${esc(e.agent_id)} · ${esc(e.args_summary || '')}</div>`
     ).join('') || 'No audit entries yet.';
   };
+  window.changeLang = () => { if (hasNative) { const l = document.getElementById('cfgLang').value; UltronNative.setLanguage(l); showToast('Language set to ' + l); } };
+  window.saveBriefingCfg = () => {
+    if (!hasNative) return;
+    UltronNative.saveBriefing(
+      document.getElementById('cfgBriefOn').checked,
+      parseInt(document.getElementById('cfgBriefH').value || '8', 10),
+      parseInt(document.getElementById('cfgBriefM').value || '30', 10),
+      document.getElementById('cfgBriefGeo').value.trim() || 'IN'
+    );
+    showToast(document.getElementById('cfgBriefOn').checked ? 'Daily Creator Briefing scheduled!' : 'Daily Briefing disabled.');
+  };
+  window.pairTest = () => {
+    if (!hasNative) return;
+    UltronNative.saveBackendPairing(document.getElementById('cfgBackend').value.trim(), document.getElementById('cfgBackendTok').value.trim());
+    document.getElementById('cfgBackendTok').value = '';
+    UltronNative.testBackendPairing();
+  };
   function loadSettings() {
     if (!hasNative) return;
     const cfg = JSON.parse(UltronNative.getConfig());
     document.getElementById('cfgModel').value = cfg.model || 'gemini-2.5-flash';
+    document.getElementById('cfgLang').value = cfg.language || 'en-IN';
     document.getElementById('cfgBackend').value = cfg.backendUrl || '';
     document.getElementById('cfgMacro').value = cfg.macrodroidUrl || '';
     document.getElementById('cfgHaUrl').value = cfg.haUrl || '';
     document.getElementById('cfgVoice').checked = cfg.voiceEnabled !== false;
     document.getElementById('cfgHandsFree').checked = !!cfg.handsFree;
+    document.getElementById('cfgBriefOn').checked = !!cfg.briefingEnabled;
+    document.getElementById('cfgBriefH').value = cfg.briefingHour !== undefined ? cfg.briefingHour : 8;
+    document.getElementById('cfgBriefM').value = cfg.briefingMin !== undefined ? cfg.briefingMin : 30;
+    document.getElementById('cfgBriefGeo').value = cfg.trendGeo || 'IN';
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
-    document.getElementById('modePill').textContent = cfg.backendUrl ? 'BACKEND' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v4.0 STUDIO');
+    document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
+    document.getElementById('modePill').textContent = cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v5.0 PRO');
     if (cfg.hasPin && !cfg.unlocked) document.getElementById('lockOverlay').classList.add('open');
   }
   window.saveSettings = () => {
@@ -921,7 +1050,9 @@
       document.getElementById('cfgHaUrl').value.trim(), document.getElementById('cfgHaToken').value.trim(),
       document.getElementById('cfgVoice').checked, document.getElementById('cfgHandsFree').checked
     );
-    document.getElementById('cfgKey').value = ''; document.getElementById('cfgHaToken').value = '';
+    const bt = document.getElementById('cfgBackendTok').value.trim();
+    if (bt) UltronNative.saveBackendPairing(document.getElementById('cfgBackend').value.trim(), bt);
+    document.getElementById('cfgKey').value = ''; document.getElementById('cfgHaToken').value = ''; document.getElementById('cfgBackendTok').value = '';
     loadSettings(); showToast('Settings saved privately on device.');
   };
   window.clearKey = () => { if (hasNative) { UltronNative.clearGeminiKey(); loadSettings(); showToast('Saved keys removed.'); } };
@@ -935,7 +1066,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v4.0.0 Studio online, Boss.\nNew STUDIO tab: Docs Editor, Photo Studio, Lossless MP4 Video Clipper & Ranking, Live Google Trends & YouTube Algorithm Analyzer!', 'ULTRON // v4.0.0', false);
+  addMsg('bot', 'Project Ultron v5.0.0 Pro online, Boss!\nAdded: Viral Clip Radar (audio peaks), One-Flow Clip→Thumb→SEO Kit, Home Screen Widget & Quick Settings Tile, EN-IN/Hindi/Hinglish mode, Daily Creator Briefing, Memory Workspaces + Graph, & QR/Token Backend Pairing.', 'ULTRON // v5.0.0', false);
 })();
 </script>
 </body>

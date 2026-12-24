@@ -78,6 +78,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final String KEY_GEMINI = "gemini_api_key";
     private static final String KEY_MODEL = "gemini_model";
     private static final String KEY_BACKEND = "backend_url";
+    private static final String KEY_BACKEND_TOKEN = "backend_token";
+    private static final String KEY_LANG = "creator_lang";
     private static final String KEY_MACRODROID = "macrodroid_url";
     private static final String KEY_HA_URL = "ha_url";
     private static final String KEY_HA_TOKEN = "ha_token";
@@ -124,17 +126,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         db = new UltronDbHelper(this);
         auto = new AutomationEngine(this);
         ReminderReceiver.ensureChannel(this);
-        db.logAudit("SYSTEM", "app_boot", "v3.0.0 full stack", "android-runtime", "ok");
+        db.logAudit("SYSTEM", "app_boot", "v5.0.0 full stack", "android-runtime", "ok");
 
-        // Request Android 13+ notification permission cleanly once
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIFICATIONS);
         }
 
-        // Default unlocked if user hasn't set a PIN
         appUnlocked = prefs.getString(KEY_PIN_HASH, "").isEmpty();
-
         tts = new TextToSpeech(this, this);
 
         webView = new WebView(this);
@@ -149,15 +148,71 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         webView.addJavascriptInterface(new UltronBridge(), "UltronNative");
         setContentView(webView);
         webView.loadUrl("file:///android_asset/orb_app.html");
+
+        handleLaunchIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLaunchIntent(intent);
+    }
+
+    private void handleLaunchIntent(Intent intent) {
+        if (intent == null) return;
+        // Handle QR Deep-Link Pairing: ultron://pair?url=http://...&token=...
+        Uri data = intent.getData();
+        if (data != null && "ultron".equals(data.getScheme()) && "pair".equals(data.getHost())) {
+            String url = data.getQueryParameter("url");
+            String token = data.getQueryParameter("token");
+            if (url != null && !url.trim().isEmpty()) {
+                prefs.edit()
+                    .putString(KEY_BACKEND, url.trim())
+                    .putString(KEY_BACKEND_TOKEN, token == null ? "" : token.trim())
+                    .apply();
+                db.logAudit("PAIRING", "deeplink_pair", url.trim(), "operator", "ok");
+                mainHandler.postDelayed(() -> emitEvent("onStudioToast", "Paired with backend: " + url.trim()), 900);
+            }
+        }
+        // Handle Widget / Quick Settings Tile one-tap voice trigger
+        if (intent.getBooleanExtra("auto_voice", false)) {
+            intent.removeExtra("auto_voice");
+            mainHandler.postDelayed(this::startListeningInternal, 750);
+        }
+    }
+
+    private Locale getSelectedLocale() {
+        String lang = prefs.getString(KEY_LANG, "en-IN");
+        if ("hi-IN".equals(lang)) return new Locale("hi", "IN");
+        if ("hinglish".equals(lang) || "en-IN".equals(lang)) return new Locale("en", "IN");
+        if ("en-US".equals(lang)) return Locale.US;
+        return Locale.UK;
+    }
+
+    private String getLanguagePromptHint() {
+        String lang = prefs.getString(KEY_LANG, "en-IN");
+        if ("hi-IN".equals(lang)) return "\nRespond naturally in Hindi (Devanagari script).";
+        if ("hinglish".equals(lang)) return "\nRespond naturally in crisp Hinglish (Hindi written in Roman English letters, popular for Indian YouTube creators).";
+        if ("en-IN".equals(lang)) return "\nRespond in clear Indian English.";
+        return "";
+    }
+
+    private void applyTtsLocale() {
+        if (tts == null) return;
+        int res = tts.setLanguage(getSelectedLocale());
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            int fb = tts.setLanguage(Locale.UK);
+            if (fb == TextToSpeech.LANG_MISSING_DATA || fb == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.US);
+            }
+        }
     }
 
     @Override
     public void onInit(int status) {
         if (status == TextToSpeech.SUCCESS) {
-            int res = tts.setLanguage(Locale.UK);
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(Locale.US);
-            }
+            applyTtsLocale();
             tts.setPitch(0.84f);
             tts.setSpeechRate(0.95f);
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -229,7 +284,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, getSelectedLocale().toLanguageTag());
             speechRecognizer.startListening(intent);
         });
     }
@@ -446,8 +501,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 try {
                     JSONObject meta = VideoClipper.inspectVideo(this, uri);
                     selectedVideoDurationSec = meta.optDouble("duration_sec", 0.0);
-                    meta.put("clips", VideoClipper.suggestClips(selectedVideoDurationSec, 30));
-                    db.logAudit("STUDIO", "video_load", meta.optDouble("duration_sec") + "s", "operator", "ok");
+                    emitEvent("onStudioToast", "Scanning audio energy peaks...");
+                    meta.put("clips", VideoClipper.detectAudioHighlights(this, uri, selectedVideoDurationSec, 30));
+                    db.logAudit("STUDIO", "video_radar_scan", meta.optDouble("duration_sec") + "s", "operator", "ok");
                     emitEvent("onVideoLoaded", meta.toString());
                 } catch (Exception e) {
                     emitEvent("onStudioToast", "Video load failed: " + e.getMessage());
@@ -692,7 +748,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     /** Multi-step Gemini Function-Calling loop (max MAX_TOOL_STEPS = 4). */
     private String runGeminiAgentLoop(String apiKey, String model, String prompt) throws Exception {
         String memCtx = db.searchContext(prompt, 4);
-        String sysPrompt = SYSTEM_PROMPT + (memCtx.isEmpty() ? "" : "\n\n[Relevant On-Device Memories]\n" + memCtx);
+        String sysPrompt = SYSTEM_PROMPT + getLanguagePromptHint() + (memCtx.isEmpty() ? "" : "\n\n[Relevant On-Device Memories]\n" + memCtx);
 
         JSONArray contents = new JSONArray()
             .put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", prompt))));
@@ -789,6 +845,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         conn.setReadTimeout(30000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        String bTok = prefs.getString(KEY_BACKEND_TOKEN, "").trim();
+        if (!bTok.isEmpty()) {
+            conn.setRequestProperty("Authorization", "Bearer " + bTok);
+        }
         try (OutputStream os = conn.getOutputStream()) {
             os.write(new JSONObject().put("message", message).toString().getBytes(StandardCharsets.UTF_8));
         }
@@ -859,12 +919,18 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return new JSONObject()
                     .put("hasGeminiKey", !prefs.getString(KEY_GEMINI, "").isEmpty())
                     .put("model", prefs.getString(KEY_MODEL, "gemini-2.5-flash"))
+                    .put("language", prefs.getString(KEY_LANG, "en-IN"))
                     .put("backendUrl", prefs.getString(KEY_BACKEND, ""))
+                    .put("hasBackendToken", !prefs.getString(KEY_BACKEND_TOKEN, "").isEmpty())
                     .put("macrodroidUrl", prefs.getString(KEY_MACRODROID, ""))
                     .put("haUrl", prefs.getString(KEY_HA_URL, ""))
                     .put("hasHaToken", !prefs.getString(KEY_HA_TOKEN, "").isEmpty())
                     .put("voiceEnabled", prefs.getBoolean(KEY_VOICE_ON, true))
                     .put("handsFree", prefs.getBoolean(KEY_HANDS_FREE, false))
+                    .put("briefingEnabled", prefs.getBoolean(BriefingReceiver.KEY_BRIEFING_ON, false))
+                    .put("briefingHour", prefs.getInt(BriefingReceiver.KEY_BRIEFING_HOUR, 8))
+                    .put("briefingMin", prefs.getInt(BriefingReceiver.KEY_BRIEFING_MIN, 30))
+                    .put("trendGeo", prefs.getString(BriefingReceiver.KEY_TREND_GEO, "IN"))
                     .put("hasPin", !prefs.getString(KEY_PIN_HASH, "").isEmpty())
                     .put("unlocked", appUnlocked)
                     .put("killEngaged", killEngaged.get())
@@ -889,10 +955,127 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
 
         @JavascriptInterface
+        public String setLanguage(String lang) {
+            prefs.edit().putString(KEY_LANG, lang == null ? "en-IN" : lang.trim()).apply();
+            mainHandler.post(() -> applyTtsLocale());
+            db.logAudit("CREATOR", "language_set", lang, "operator", "ok");
+            return "{\"ok\":true}";
+        }
+
+        @JavascriptInterface
+        public String saveBriefing(boolean enabled, int hour, int minute, String geo) {
+            String g = (geo == null || geo.trim().isEmpty()) ? "IN" : geo.trim().toUpperCase(Locale.ROOT);
+            prefs.edit()
+                .putBoolean(BriefingReceiver.KEY_BRIEFING_ON, enabled)
+                .putInt(BriefingReceiver.KEY_BRIEFING_HOUR, hour)
+                .putInt(BriefingReceiver.KEY_BRIEFING_MIN, minute)
+                .putString(BriefingReceiver.KEY_TREND_GEO, g)
+                .apply();
+            if (enabled) {
+                BriefingReceiver.scheduleDaily(MainActivity.this, hour, minute);
+            } else {
+                BriefingReceiver.cancelDaily(MainActivity.this);
+            }
+            db.logAudit("BRIEFING", enabled ? "enabled" : "disabled", hour + ":" + minute + " geo=" + g, "operator", "ok");
+            return "{\"ok\":true}";
+        }
+
+        @JavascriptInterface
+        public String saveBackendPairing(String url, String token) {
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putString(KEY_BACKEND, url == null ? "" : url.trim());
+            if (token != null && !token.trim().isEmpty()) ed.putString(KEY_BACKEND_TOKEN, token.trim());
+            ed.apply();
+            db.logAudit("PAIRING", "backend_saved", url, "operator", "ok");
+            return "{\"ok\":true}";
+        }
+
+        @JavascriptInterface
+        public void testBackendPairing() {
+            executor.execute(() -> {
+                String base = prefs.getString(KEY_BACKEND, "").trim().replaceAll("/+$", "");
+                if (base.isEmpty()) {
+                    emitEvent("onStudioToast", "Enter a PC / Termux backend URL first.");
+                    return;
+                }
+                try {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/health").openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(6000);
+                    String tok = prefs.getString(KEY_BACKEND_TOKEN, "").trim();
+                    if (!tok.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + tok);
+                    int code = conn.getResponseCode();
+                    BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                    StringBuilder sb = new StringBuilder();
+                    String ln;
+                    while ((ln = br.readLine()) != null) sb.append(ln);
+                    br.close();
+                    JSONObject h = new JSONObject(sb.toString());
+                    emitEvent("onStudioToast", "Paired! HTTP " + code + " · Bus " + h.optDouble("event_bus_latency_ms") + "ms · Plugins: " + h.optInt("plugin_count"));
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "Pairing failed: " + SafetyGate.redactSecrets(e.getMessage()));
+                }
+            });
+        }
+
+        @JavascriptInterface
         public String clearGeminiKey() {
-            prefs.edit().remove(KEY_GEMINI).remove(KEY_HA_TOKEN).apply();
+            prefs.edit().remove(KEY_GEMINI).remove(KEY_HA_TOKEN).remove(KEY_BACKEND_TOKEN).apply();
             db.logAudit("operator", "clear_keys", "removed locally", "operator", "ok");
             return "{\"ok\":true}";
+        }
+
+        // v5.0.0 Viral Clip Radar & Thumbnail Frame Grab
+        @JavascriptInterface
+        public void scanVideoHighlights(int chunkSec) {
+            if (selectedVideoUri == null) {
+                emitEvent("onStudioToast", "Pick a video first.");
+                return;
+            }
+            emitEvent("onStudioToast", "Scanning audio peaks...");
+            final Uri u = selectedVideoUri;
+            final double dur = selectedVideoDurationSec;
+            executor.execute(() -> {
+                JSONArray ranked = VideoClipper.detectAudioHighlights(MainActivity.this, u, dur, Math.max(5, chunkSec));
+                emitEvent("onClipsRanked", ranked.toString());
+            });
+        }
+
+        @JavascriptInterface
+        public void grabVideoThumbnail(double timeSec) {
+            if (selectedVideoUri == null) {
+                emitEvent("onStudioToast", "Pick a video first.");
+                return;
+            }
+            final Uri u = selectedVideoUri;
+            executor.execute(() -> {
+                try {
+                    String dataUrl = VideoClipper.extractThumbnailFrameDataUrl(MainActivity.this, u, timeSec);
+                    db.logAudit("STUDIO", "thumb_frame_grab", timeSec + "s", "operator", "ok");
+                    emitEvent("onPhotoLoaded", dataUrl);
+                    emitEvent("onStudioToast", "Thumbnail frame grabbed from " + timeSec + "s -> loaded in PHOTO!");
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "Frame grab failed: " + e.getMessage());
+                }
+            });
+        }
+
+        // v5.0.0 Memory Workspaces, Compression & Knowledge Graph
+        @JavascriptInterface
+        public String getMemoriesByWorkspace(String workspace) {
+            return db.listMemoriesByWorkspace(workspace, 60).toString();
+        }
+        @JavascriptInterface
+        public String compressMemories(int keepRecent) {
+            String msg = db.compressMemories(Math.max(3, keepRecent));
+            db.logAudit("MEMORY", "compress", msg, "operator", "ok");
+            return msg;
+        }
+        @JavascriptInterface
+        public String getFactsGraph() {
+            try { return db.getFactsGraphJson().toString(); }
+            catch (Exception e) { return "{\"facts\":[],\"workspaces\":{}}"; }
         }
 
         // Security Lock (Salted SHA-256 PIN + Device Biometric / Screen Lock)
@@ -1211,7 +1394,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         "2. First 5-second opening hook script\n" +
                         "3. Upgraded SEO description + 3 hashtags\n" +
                         "4. 12 ranked search tags (comma-separated)\n" +
-                        "5. Which moment/clip angle to lead with for retention.";
+                        "5. Which moment/clip angle to lead with for retention." + getLanguagePromptHint();
                     JSONObject body = new JSONObject().put("contents",
                         new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
                     JSONObject resp = postGeminiJson(apiKey, model, body);

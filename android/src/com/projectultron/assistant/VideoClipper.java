@@ -69,11 +69,165 @@ public final class VideoClipper {
                 .put("hook", idx == 1 ? 8 : 6)
                 .put("pacing", 7)
                 .put("clarity", 7)
-                .put("relevance", 7));
+                .put("relevance", 7)
+                .put("energy", 0.5));
             start = end;
             idx++;
         }
         return arr;
+    }
+
+    /**
+     * Viral Clip Radar (v5.0.0): Decodes audio track via MediaCodec PCM to compute real RMS
+     * energy per 1-second bucket (capped at first 180s for speed) and auto-ranks energetic windows!
+     */
+    public static JSONArray detectAudioHighlights(Context ctx, Uri uri, double totalSec, int chunkSec) {
+        try {
+            int maxSec = (int) Math.min(180, Math.ceil(totalSec));
+            if (maxSec <= 2) return suggestClips(totalSec, chunkSec);
+
+            double[] secSumSq = new double[maxSec];
+            int[] secSamples = new int[maxSec];
+
+            MediaExtractor extractor = new MediaExtractor();
+            MediaCodec codec = null;
+            try {
+                extractor.setDataSource(ctx, uri, null);
+                int audioTrack = -1;
+                MediaFormat audioFmt = null;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    MediaFormat fmt = extractor.getTrackFormat(i);
+                    String mime = fmt.getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        audioTrack = i;
+                        audioFmt = fmt;
+                        break;
+                    }
+                }
+                if (audioTrack < 0 || audioFmt == null) {
+                    return suggestClips(totalSec, chunkSec);
+                }
+
+                extractor.selectTrack(audioTrack);
+                String mime = audioFmt.getString(MediaFormat.KEY_MIME);
+                codec = MediaCodec.createDecoderByType(mime);
+                codec.configure(audioFmt, null, null, 0);
+                codec.start();
+
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                boolean inputDone = false;
+                boolean outputDone = false;
+                long limitUs = maxSec * 1_000_000L;
+
+                while (!outputDone) {
+                    if (!inputDone) {
+                        int inIdx = codec.dequeueInputBuffer(5000);
+                        if (inIdx >= 0) {
+                            ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                            if (inBuf != null) {
+                                int sz = extractor.readSampleData(inBuf, 0);
+                                long pts = extractor.getSampleTime();
+                                if (sz < 0 || pts > limitUs) {
+                                    codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                    inputDone = true;
+                                } else {
+                                    codec.queueInputBuffer(inIdx, 0, sz, pts, 0);
+                                    extractor.advance();
+                                }
+                            }
+                        }
+                    }
+                    int outIdx = codec.dequeueOutputBuffer(info, 5000);
+                    if (outIdx >= 0) {
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true;
+                        }
+                        ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                        if (outBuf != null && info.size >= 2) {
+                            int sec = (int) Math.max(0, Math.min(maxSec - 1, info.presentationTimeUs / 1_000_000L));
+                            outBuf.position(info.offset);
+                            int limit = Math.min(info.offset + info.size, outBuf.capacity());
+                            int step = 8; // subsample for speed on mobile CPUs
+                            for (int p = info.offset; p + 1 < limit; p += step * 2) {
+                                short sample = (short) ((outBuf.get(p) & 0xFF) | (outBuf.get(p + 1) << 8));
+                                double norm = sample / 32768.0;
+                                secSumSq[sec] += norm * norm;
+                                secSamples[sec]++;
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false);
+                    } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone) {
+                        break;
+                    }
+                }
+            } finally {
+                try { extractor.release(); } catch (Exception ignored) {}
+                if (codec != null) {
+                    try { codec.stop(); } catch (Exception ignored) {}
+                    try { codec.release(); } catch (Exception ignored) {}
+                }
+            }
+
+            double[] rms = new double[maxSec];
+            double maxRms = 1e-6;
+            for (int s = 0; s < maxSec; s++) {
+                rms[s] = secSamples[s] > 0 ? Math.sqrt(secSumSq[s] / secSamples[s]) : 0.0;
+                if (rms[s] > maxRms) maxRms = rms[s];
+            }
+
+            JSONArray chunks = suggestClips(totalSec, chunkSec);
+            java.util.List<JSONObject> list = new java.util.ArrayList<>();
+            for (int i = 0; i < chunks.length(); i++) {
+                JSONObject c = chunks.getJSONObject(i);
+                int s0 = Math.max(0, Math.min(maxSec - 1, (int) Math.floor(c.optDouble("start_sec", 0))));
+                int s1 = Math.max(s0 + 1, Math.min(maxSec, (int) Math.ceil(c.optDouble("end_sec", chunkSec))));
+                double sum = 0.0, peak = 0.0;
+                int cnt = 0;
+                for (int s = s0; s < s1; s++) {
+                    sum += rms[s];
+                    if (rms[s] > peak) peak = rms[s];
+                    cnt++;
+                }
+                double avgNorm = cnt > 0 ? (sum / cnt) / maxRms : 0.5;
+                double peakNorm = peak / maxRms;
+                int hookScore = Math.max(4, Math.min(10, (int) Math.round(4 + peakNorm * 6)));
+                int paceScore = Math.max(4, Math.min(10, (int) Math.round(4 + avgNorm * 6)));
+                c.put("hook", hookScore);
+                c.put("pacing", paceScore);
+                c.put("energy", Math.round(peakNorm * 100.0) / 100.0);
+                c.put("label", "Clip #" + (i + 1) + (peakNorm >= 0.85 ? " [PEAK]" : ""));
+                list.add(c);
+            }
+            java.util.Collections.sort(list, (a, b) -> Double.compare(
+                b.optDouble("hook", 0) * 0.6 + b.optDouble("pacing", 0) * 0.4,
+                a.optDouble("hook", 0) * 0.6 + a.optDouble("pacing", 0) * 0.4
+            ));
+            JSONArray ranked = new JSONArray();
+            for (JSONObject item : list) ranked.put(item);
+            return ranked;
+        } catch (Exception e) {
+            try { return suggestClips(totalSec, chunkSec); } catch (Exception ignored) { return new JSONArray(); }
+        }
+    }
+
+    /** Extract a sharp JPEG video frame at timeSec as a base64 data URL for PHOTO thumbnail studio. */
+    public static String extractThumbnailFrameDataUrl(Context ctx, Uri uri, double timeSec) throws Exception {
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(ctx, uri);
+            long timeUs = (long) (Math.max(0.0, timeSec) * 1_000_000L);
+            android.graphics.Bitmap bmp = mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            if (bmp == null) throw new IllegalStateException("Could not extract video frame.");
+            if (bmp.getWidth() > 1080) {
+                int nh = Math.max(1, (int) (bmp.getHeight() * (1080f / bmp.getWidth())));
+                bmp = android.graphics.Bitmap.createScaledBitmap(bmp, 1080, nh, true);
+            }
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
+            return "data:image/jpeg;base64," + android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
+        } finally {
+            try { mmr.release(); } catch (Exception ignored) {}
+        }
     }
 
     /**
