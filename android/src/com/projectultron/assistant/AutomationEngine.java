@@ -343,6 +343,37 @@ public class AutomationEngine {
         }
     }
 
+    /** Open WhatsApp chat pre-filled with a message draft (user taps Send — Tier 3 safety). */
+    public String composeWhatsApp(String number, String message) {
+        try {
+            String digits = number == null ? "" : number.replaceAll("[^0-9]", "");
+            if (digits.length() == 10) digits = "91" + digits; // default India country code for bare 10-digit mobile
+            if (digits.isEmpty()) return "Provide a valid phone number or contact name for WhatsApp.";
+            String enc = URLEncoder.encode(message == null ? "" : message, "UTF-8");
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + enc));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return "Opened WhatsApp draft to +" + digits + " (tap Send to confirm).";
+        } catch (Exception e) {
+            return "Could not open WhatsApp: " + e.getMessage();
+        }
+    }
+
+    /** Open Android Share Sheet to send text via Telegram, Email, WhatsApp, etc. */
+    public String shareText(String text) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+            Intent chooser = Intent.createChooser(i, "Send message via...");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(chooser);
+            return "Opened share sheet to send your text.";
+        } catch (Exception e) {
+            return "Could not open share sheet: " + e.getMessage();
+        }
+    }
+
     /**
      * Read-only contact search by name (requires READ_CONTACTS runtime permission).
      * Returns up to 5 deduplicated matches ranked: exact -> prefix -> contains.

@@ -113,6 +113,113 @@ public class UltronScreenService extends AccessibilityService {
         }
     }
 
+    public interface ScreenshotCallback {
+        void onResult(boolean ok, String message, String dataUrl, int width, int height);
+    }
+
+    /**
+     * Take a real screenshot ONLY on explicit user trigger.
+     * - API 30+: AccessibilityService.takeScreenshot() -> saves PNG to Pictures/ProjectUltron
+     * - API 28-29: GLOBAL_ACTION_TAKE_SCREENSHOT (OS shutter + Gallery save)
+     */
+    public static void takeScreenshotNow(final ScreenshotCallback cb) {
+        final UltronScreenService svc = instance;
+        if (svc == null) {
+            if (cb != null) cb.onResult(false, "Enable Accessibility → 'Ultron Read Screen' to take screenshots automatically (or press Power + Volume Down).", "", 0, 0);
+            return;
+        }
+        final boolean wasGlow = svc.glowAttached;
+        svc.handler.post(() -> {
+            if (wasGlow) svc.hideGlow();
+            // Brief 140ms pause so the neon border doesn't appear inside the captured screenshot
+            svc.handler.postDelayed(() -> {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        svc.takeScreenshot(
+                            android.view.Display.DEFAULT_DISPLAY,
+                            svc.getMainExecutor(),
+                            new AccessibilityService.TakeScreenshotCallback() {
+                                @Override
+                                public void onSuccess(AccessibilityService.ScreenshotResult result) {
+                                    android.hardware.HardwareBuffer hb = result.getHardwareBuffer();
+                                    try {
+                                        android.graphics.Bitmap hwBmp = android.graphics.Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                                        if (hwBmp == null) {
+                                            if (cb != null) cb.onResult(false, "Could not decode screenshot buffer.", "", 0, 0);
+                                            return;
+                                        }
+                                        final android.graphics.Bitmap bmp = hwBmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                                        hwBmp.recycle();
+                                        if (bmp == null) {
+                                            if (cb != null) cb.onResult(false, "Could not copy screenshot bitmap.", "", 0, 0);
+                                            return;
+                                        }
+                                        final int w = bmp.getWidth(), h = bmp.getHeight();
+                                        // Save PNG to Gallery (Pictures/ProjectUltron) via MediaStore scoped storage
+                                        String savedPath = saveBitmapToGallery(svc, bmp);
+                                        // Also build resized JPEG dataURL for instant OCR / PHOTO editor preview
+                                        android.graphics.Bitmap scaled = bmp;
+                                        if (w > 1080) {
+                                            int nh = Math.max(1, (int) (h * (1080f / w)));
+                                            scaled = android.graphics.Bitmap.createScaledBitmap(bmp, 1080, nh, true);
+                                        }
+                                        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, baos);
+                                        String dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
+                                        if (scaled != bmp) scaled.recycle();
+                                        bmp.recycle();
+                                        if (cb != null) cb.onResult(true, "Screenshot saved (" + w + "x" + h + ") → " + savedPath, dataUrl, w, h);
+                                    } catch (Exception e) {
+                                        if (cb != null) cb.onResult(false, "Screenshot error: " + e.getMessage(), "", 0, 0);
+                                    } finally {
+                                        try { hb.close(); } catch (Exception ignored) {}
+                                        if (wasGlow) svc.handler.post(() -> svc.showGlow());
+                                    }
+                                }
+
+                                @Override
+                                public void onFailure(int errorCode) {
+                                    if (wasGlow) svc.handler.post(() -> svc.showGlow());
+                                    if (cb != null) cb.onResult(false, "Screenshot failed (code " + errorCode + "). Some secure apps block screenshots.", "", 0, 0);
+                                }
+                            }
+                        );
+                    } catch (Exception e) {
+                        if (wasGlow) svc.showGlow();
+                        if (cb != null) cb.onResult(false, "Screenshot error: " + e.getMessage(), "", 0, 0);
+                    }
+                } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    boolean ok = svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+                    if (wasGlow) svc.handler.postDelayed(() -> svc.showGlow(), 350);
+                    if (cb != null) cb.onResult(ok, ok ? "Screenshot triggered (saved to Gallery)." : "Could not trigger screenshot.", "", 0, 0);
+                } else {
+                    if (wasGlow) svc.showGlow();
+                    if (cb != null) cb.onResult(false, "Automatic screenshots require Android 9+ (use Power + Volume Down).", "", 0, 0);
+                }
+            }, 140);
+        });
+    }
+
+    private static String saveBitmapToGallery(Context ctx, android.graphics.Bitmap bmp) {
+        String name = "ultron_shot_" + System.currentTimeMillis() + ".png";
+        try {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
+            cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ProjectUltron");
+            }
+            android.net.Uri uri = ctx.getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (uri != null) {
+                try (java.io.OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
+                    if (os != null) bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+                }
+                return "Pictures/ProjectUltron/" + name;
+            }
+        } catch (Exception ignored) {}
+        return "memory preview only";
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();

@@ -100,6 +100,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final String KEY_PERSONA = "ultron_persona";
     private static final String KEY_METALLIC_VOICE = "metallic_voice_fx";
     private static final String KEY_GENERIC_WEBHOOK = "generic_webhook_url";
+    private static final String KEY_IMG_API_URL = "img_api_url";
+    private static final String KEY_IMG_API_KEY = "img_api_key";
+    private static final String KEY_IMG_API_MODEL = "img_api_model";
 
     private static final String SYSTEM_PROMPT =
         "You are ULTRON — a crisp, composed, hyper-capable, local-first AI assistant running natively on Android. " +
@@ -157,6 +160,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private String pendingKitMetaText = "";
     private String pendingContactName = "";
     private String pendingSmsBody = "";
+    private String pendingContactMode = "call";
     private String pendingSiteHtml = "";
     private String pendingSiteName = "";
     private String pendingMediaQuery = "";
@@ -174,7 +178,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         db = new UltronDbHelper(this);
         auto = new AutomationEngine(this);
         ReminderReceiver.ensureChannel(this);
-        db.logAudit("SYSTEM", "app_boot", "v6.4.0 full stack", "android-runtime", "ok");
+        db.logAudit("SYSTEM", "app_boot", "v6.5.0 full stack", "android-runtime", "ok");
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -335,41 +339,86 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         return sb.toString().trim();
     }
 
-    /** Lookup contact by name (requests READ_CONTACTS if needed); dials or sends SMS draft with user confirmation. */
+    /** Lookup contact by name (requests READ_CONTACTS if needed); dials, drafts SMS, or drafts WhatsApp. */
     private String handleContactAction(String rawName, boolean isSms, String smsBody) {
+        return handleContactActionMode(rawName, isSms ? "sms" : "call", smsBody);
+    }
+
+    private String handleContactActionMode(String rawName, String mode, String msgBody) {
         String name = rawName == null ? "" : rawName.trim();
-        if (name.isEmpty()) return "Tell me who to " + (isSms ? "message" : "call") + ", Boss.";
+        String m = mode == null ? "call" : mode.trim().toLowerCase(Locale.ROOT);
+        if (name.isEmpty()) return "Tell me who to " + m + ", Boss.";
+        if (name.matches("[0-9+*#\\s\\-]+")) {
+            if ("whatsapp".equals(m)) return auto.composeWhatsApp(name, msgBody);
+            if ("sms".equals(m)) return auto.composeSms(name, msgBody);
+            return auto.openDialer(name);
+        }
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingContactName = name;
-            pendingSmsBody = smsBody == null ? "" : smsBody;
-            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, isSms ? REQ_CONTACTS_SMS : REQ_CONTACTS_CALL);
+            pendingSmsBody = msgBody == null ? "" : msgBody;
+            pendingContactMode = m;
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, "call".equals(m) ? REQ_CONTACTS_CALL : REQ_CONTACTS_SMS);
             return "Allow Contacts permission so I can look up " + name + ".";
         }
         JSONArray matches = auto.lookupContacts(name);
         if (matches.length() == 0) {
-            db.logAudit("CONTACTS", isSms ? "sms_lookup" : "call_lookup", name + " -> 0 matches", "auto-tier1", "miss");
+            db.logAudit("CONTACTS", m + "_lookup", name + " -> 0 matches", "auto-tier1", "miss");
             return "No contact found matching '" + name + "'.";
         }
         JSONObject first = matches.optJSONObject(0);
         if (matches.length() == 1 && first != null) {
             String num = first.optString("number");
             String disp = first.optString("name");
-            db.logAudit("CONTACTS", isSms ? "sms_draft" : "dial_contact", disp + " (" + num + ")", "auto-tier3", "ok");
-            return isSms
-                ? ("Matched " + disp + ". " + auto.composeSms(num, smsBody))
-                : ("Matched " + disp + ". " + auto.openDialer(num));
+            db.logAudit("CONTACTS", m + "_contact", disp + " (" + num + ")", "auto-tier3", "ok");
+            if ("whatsapp".equals(m)) return "Matched " + disp + ". " + auto.composeWhatsApp(num, msgBody);
+            if ("sms".equals(m)) return "Matched " + disp + ". " + auto.composeSms(num, msgBody);
+            return "Matched " + disp + ". " + auto.openDialer(num);
         }
         // Multiple matches: show picker card in HUD
         try {
             String payload = new JSONObject()
-                .put("kind", isSms ? "sms" : "call")
+                .put("kind", m)
                 .put("query", name)
-                .put("smsBody", smsBody == null ? "" : smsBody)
+                .put("smsBody", msgBody == null ? "" : msgBody)
                 .put("contacts", matches)
                 .toString();
             emitEvent("onContactChoices", payload);
         } catch (Exception ignored) {}
-        return "Found " + matches.length() + " contacts for '" + name + "' — tap one below to " + (isSms ? "message." : "dial.");
+        return "Found " + matches.length() + " contacts for '" + name + "' — tap one below for " + m.toUpperCase(Locale.ROOT) + ".";
+    }
+
+    /** Explicitly capture a real screenshot via UltronScreenService (API 30+ Gallery PNG / API 28-29 global). */
+    private void triggerScreenshot(int delaySec, boolean analyzeWithOcr) {
+        if (!UltronScreenService.isActive()) {
+            try {
+                emitEvent("onNativeReply", new JSONObject()
+                    .put("reply", "Enable Accessibility → 'Ultron Read Screen' to take screenshots automatically (or press Power + Volume Down).")
+                    .put("mode", "SCREENSHOT").toString());
+            } catch (Exception ignored) {}
+            return;
+        }
+        final int wait = Math.max(0, Math.min(8, delaySec));
+        if (wait > 0) emitEvent("onStudioToast", "Switch to the screen you want to capture (" + wait + "s)...");
+        mainHandler.postDelayed(() -> {
+            if (killEngaged.get()) return;
+            UltronScreenService.takeScreenshotNow((ok, message, dataUrl, w, h) -> {
+                db.logAudit("SCREENSHOT", ok ? "screenshot_taken" : "screenshot_failed", w + "x" + h, "operator", ok ? "ok" : "error");
+                emitEvent("onStudioToast", message);
+                if (ok && dataUrl != null && !dataUrl.isEmpty()) {
+                    emitEvent("onScreenshotCaptured", dataUrl);
+                    if (analyzeWithOcr) {
+                        int comma = dataUrl.indexOf(',');
+                        if (comma >= 0) {
+                            analyzeImageWithGemini(dataUrl.substring(comma + 1), w + "x" + h + " SCREENSHOT");
+                            return;
+                        }
+                    }
+                }
+                try {
+                    emitEvent("onNativeReply", new JSONObject().put("reply", message).put("mode", "SCREENSHOT").toString());
+                } catch (Exception ignored) {}
+            });
+        }, wait * 1000L);
     }
 
     /** Trigger opt-in read-only screen capture with pulsing Neon Red border glow. */
@@ -1085,10 +1134,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 emitEvent("onVoiceError", "Contacts permission denied.");
             }
         } else if (requestCode == REQ_CONTACTS_SMS) {
-            String n = pendingContactName; String b = pendingSmsBody;
-            pendingContactName = ""; pendingSmsBody = "";
+            String n = pendingContactName; String b = pendingSmsBody; String md = pendingContactMode;
+            pendingContactName = ""; pendingSmsBody = ""; pendingContactMode = "call";
             if (granted && !n.isEmpty()) {
-                String res = handleContactAction(n, true, b);
+                String res = handleContactActionMode(n, "whatsapp".equals(md) ? "whatsapp" : "sms", b);
                 try { emitEvent("onNativeReply", new JSONObject().put("reply", res).put("mode", "CONTACTS").toString()); } catch (Exception ignored) {}
             } else {
                 emitEvent("onVoiceError", "Contacts permission denied.");
@@ -1192,6 +1241,21 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         decls.put(toolDef("set_study_mode", "Toggle Study Mode (DND + 20% volume + open Notes/Study app).",
             new JSONObject().put("enabled", new JSONObject().put("type", "BOOLEAN")),
             new JSONArray().put("enabled")));
+        decls.put(toolDef("draft_message", "Open SMS, WhatsApp, or Share draft to a contact or phone number (user taps Send to confirm).",
+            new JSONObject()
+                .put("recipient", new JSONObject().put("type", "STRING"))
+                .put("text", new JSONObject().put("type", "STRING"))
+                .put("app", new JSONObject().put("type", "STRING").put("description", "sms, whatsapp, or share")),
+            new JSONArray().put("recipient").put("text")));
+        decls.put(toolDef("generate_image", "Open AI Image Studio and generate an image (Pollinations free, Gemini Imagen, or custom AI API).",
+            new JSONObject()
+                .put("prompt", new JSONObject().put("type", "STRING"))
+                .put("style", new JSONObject().put("type", "STRING"))
+                .put("aspect", new JSONObject().put("type", "STRING").put("description", "1:1, 9:16, or 16:9")),
+            new JSONArray().put("prompt")));
+        decls.put(toolDef("take_screenshot", "Capture a real screenshot saved to Gallery (requires Ultron Read Screen Accessibility service).",
+            new JSONObject().put("analyze", new JSONObject().put("type", "BOOLEAN")),
+            new JSONArray()));
         return new JSONArray().put(new JSONObject().put("functionDeclarations", decls));
     }
 
@@ -1273,6 +1337,29 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     break;
                 case "set_study_mode":
                     result = applyStudyMode(args.optBoolean("enabled", true), "");
+                    break;
+                case "draft_message": {
+                    String app = args.optString("app", "sms").toLowerCase(Locale.ROOT);
+                    String txt = args.optString("text", "");
+                    String rec = args.optString("recipient", "");
+                    if ("share".equals(app)) result = auto.shareText(txt);
+                    else result = handleContactActionMode(rec, "whatsapp".equals(app) ? "whatsapp" : "sms", txt);
+                    break;
+                }
+                case "generate_image": {
+                    String p = args.optString("prompt", "");
+                    String st = args.optString("style", "cinematic");
+                    String ar = args.optString("aspect", "1:1");
+                    String enhanced = AiImageEngine.buildLocalEnhancedPrompt(p, st, ar);
+                    emitEvent("onOpenImageAi", new JSONObject().put("prompt", p).put("style", st).put("aspect", ar).put("generate", true).toString());
+                    result = "Opened AI Image Studio and started generating: " + enhanced.substring(0, Math.min(100, enhanced.length()));
+                    break;
+                }
+                case "take_screenshot":
+                    triggerScreenshot(3, args.optBoolean("analyze", false));
+                    result = UltronScreenService.isActive()
+                        ? "Triggered 3-second screenshot capture."
+                        : "Accessibility service 'Ultron Read Screen' is not enabled yet.";
                     break;
                 default:
                     result = "Unknown tool: " + name;
@@ -1567,6 +1654,50 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         Matcher bri = Pattern.compile("^brightness\\s*(?:to)?\\s*(\\d{1,3})\\s*%?$", Pattern.CASE_INSENSITIVE).matcher(low);
         if (bri.find()) return auto.setScreenBrightnessPercent(Integer.parseInt(bri.group(1)));
 
+        // WhatsApp / Text drafting (EN + Hinglish)
+        Matcher waM = Pattern.compile("^(?:whatsapp|wa)\\s+([A-Za-z0-9+][A-Za-z0-9\\s._-]{0,24}?)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (!waM.find()) waM = Pattern.compile("^(.+?)\\s+ko\\s+whatsapp\\s+(?:karo|bhejo)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (waM.find()) {
+            return handleContactActionMode(waM.group(1).trim(), "whatsapp", waM.group(2).trim());
+        }
+        Matcher sendTxt = Pattern.compile("^send\\s+(?:text|sms|message)\\s+(?:to\\s+)?([A-Za-z0-9+][A-Za-z0-9\\s._-]{0,24}?)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (sendTxt.find()) {
+            return handleContactActionMode(sendTxt.group(1).trim(), "sms", sendTxt.group(2).trim());
+        }
+
+        // Screenshot (EN + Hinglish)
+        if (low.equals("take screenshot") || low.equals("screenshot") || low.equals("capture screen")
+            || low.equals("screenshot lo") || low.equals("screen capture karo") || low.equals("ss lo")) {
+            triggerScreenshot(3, false);
+            return UltronScreenService.isActive()
+                ? "Taking screenshot in 3 seconds — switch to the target app if needed..."
+                : "Enable Accessibility → 'Ultron Read Screen' first (or press Power + Volume Down).";
+        }
+        if (low.equals("screenshot and read") || low.equals("screenshot ocr") || low.equals("capture and analyze")) {
+            triggerScreenshot(3, true);
+            return UltronScreenService.isActive()
+                ? "Taking screenshot in 3 seconds & analyzing with Gemini Vision..."
+                : "Enable Accessibility → 'Ultron Read Screen' first.";
+        }
+
+        // Image Prompt Enhancer & AI Image Generator (EN + Hinglish)
+        Matcher imgPrompt = Pattern.compile("^(?:image\\s+prompt|prompt\\s+banao)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (imgPrompt.find()) {
+            String idea = imgPrompt.group(1).trim();
+            try {
+                emitEvent("onOpenImageAi", new JSONObject().put("prompt", idea).put("style", "cinematic").put("aspect", "1:1").put("generate", false).toString());
+            } catch (Exception ignored) {}
+            return "Enhanced prompt ready in STUDIO → PHOTO:\n\n" + AiImageEngine.buildLocalEnhancedPrompt(idea, "cinematic", "1:1");
+        }
+        Matcher imgGen = Pattern.compile("^(?:generate\\s+image|create\\s+image|draw|image\\s+banao|photo\\s+banao)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (imgGen.find()) {
+            String idea = imgGen.group(1).trim();
+            try {
+                emitEvent("onOpenImageAi", new JSONObject().put("prompt", idea).put("style", "cinematic").put("aspect", "1:1").put("generate", true).toString());
+            } catch (Exception ignored) {}
+            return "Opening AI Image Studio & generating: " + idea;
+        }
+
         Matcher copy = Pattern.compile("^copy\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
         if (copy.find()) return auto.copyToClipboard(copy.group(1));
         if (low.equals("read clipboard") || low.equals("clipboard")) return auto.readClipboardSafe();
@@ -1606,6 +1737,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     .put("persona", prefs.getString(KEY_PERSONA, "movie"))
                     .put("metallicVoice", prefs.getBoolean(KEY_METALLIC_VOICE, true))
                     .put("genericWebhookUrl", prefs.getString(KEY_GENERIC_WEBHOOK, ""))
+                    .put("imgApiUrl", prefs.getString(KEY_IMG_API_URL, ""))
+                    .put("hasImgApiKey", !prefs.getString(KEY_IMG_API_KEY, "").isEmpty())
+                    .put("imgApiModel", prefs.getString(KEY_IMG_API_MODEL, "dall-e-3"))
                     .put("sentryEnabled", prefs.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false))
                     .put("sentryBatteryPct", prefs.getInt(SentryWatchReceiver.KEY_SENTRY_PCT, 20))
                     .put("chargerFullEnabled", prefs.getBoolean(SentryWatchReceiver.KEY_FULL_ON, false))
@@ -2137,6 +2271,119 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         @JavascriptInterface public String setDnd(boolean enable) { return auto.setDoNotDisturb(enable); }
         @JavascriptInterface public String setBrightness(int pct) { return auto.setScreenBrightnessPercent(pct); }
         @JavascriptInterface public String openUnrestrictedBattery() { return auto.openBatteryUnrestrictedSettings(); }
+
+        // ---- v6.5.0 Texting (WhatsApp/Share), AI Image Studio & Screenshots ----
+        @JavascriptInterface public String sendWhatsApp(String number, String message) { return auto.composeWhatsApp(number, message); }
+        @JavascriptInterface public String shareTextMessage(String text) { return auto.shareText(text); }
+        @JavascriptInterface
+        public String lookupContactMode(String name, String mode, String message) {
+            return handleContactActionMode(name, mode, message);
+        }
+        @JavascriptInterface
+        public void takeScreenshot(int delaySec, boolean analyze) {
+            triggerScreenshot(delaySec, analyze);
+        }
+        @JavascriptInterface
+        public String saveImageApiConfig(String endpointUrl, String apiKey, String model) {
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putString(KEY_IMG_API_URL, endpointUrl == null ? "" : endpointUrl.trim());
+            if (apiKey != null && !apiKey.trim().isEmpty()) ed.putString(KEY_IMG_API_KEY, apiKey.trim());
+            ed.putString(KEY_IMG_API_MODEL, (model == null || model.trim().isEmpty()) ? "dall-e-3" : model.trim());
+            ed.apply();
+            db.logAudit("IMAGE_AI", "img_api_saved", model, "operator", "ok");
+            return "{\"ok\":true}";
+        }
+        @JavascriptInterface
+        public void enhanceImagePrompt(String idea, String style, String aspect) {
+            if (idea == null || idea.trim().isEmpty()) {
+                emitEvent("onImagePromptReady", "Enter a short idea first (e.g. 'neon futuristic bike in Mumbai rain').");
+                return;
+            }
+            executor.execute(() -> {
+                String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+                if (apiKey.isEmpty()) {
+                    emitEvent("onImagePromptReady", AiImageEngine.buildLocalEnhancedPrompt(idea, style, aspect));
+                    return;
+                }
+                try {
+                    String model = prefs.getString(KEY_MODEL, "gemini-2.5-flash");
+                    String req = "Write a single vivid, high-detail image generation prompt (works in Midjourney, Flux, Ideogram, Imagen & Pollinations) for this idea:\n"
+                        + "Idea: " + idea + "\nStyle: " + style + "\nAspect Ratio: " + aspect + "\n"
+                        + "Include camera/lighting/composition cues, then a blank line and a concise 'Negative Prompt:' line. No extra intro.";
+                    JSONObject body = new JSONObject().put("contents",
+                        new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", req)))));
+                    JSONObject resp = postGeminiJson(apiKey, model, body);
+                    String out = resp.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                        .getJSONArray("parts").getJSONObject(0).getString("text").trim();
+                    db.logAudit("IMAGE_AI", "prompt_enhanced", style + " " + aspect, "operator", "ok");
+                    emitEvent("onImagePromptReady", out);
+                } catch (Exception e) {
+                    emitEvent("onImagePromptReady", AiImageEngine.buildLocalEnhancedPrompt(idea, style, aspect));
+                }
+            });
+        }
+        @JavascriptInterface
+        public void generateAiImage(String provider, String prompt, String aspect) {
+            if (prompt == null || prompt.trim().isEmpty()) {
+                emitEvent("onAiImageError", "Enter or enhance a prompt first.");
+                return;
+            }
+            executor.execute(() -> {
+                try {
+                    // Strip trailing "Negative Prompt:" block before sending to providers that take a positive prompt
+                    String positive = prompt.split("(?i)Negative\\s+Prompt:")[0].trim();
+                    String p = provider == null ? "pollinations" : provider.trim().toLowerCase(Locale.ROOT);
+                    String dataUrl;
+                    if ("imagen".equals(p)) {
+                        String gKey = prefs.getString(KEY_GEMINI, "").trim();
+                        if (gKey.isEmpty()) throw new RuntimeException("Add your Gemini API key in CONFIG first (or use Pollinations Free).");
+                        dataUrl = AiImageEngine.generateGeminiImagenDataUrl(gKey, positive, aspect);
+                    } else if ("custom".equals(p)) {
+                        String url = prefs.getString(KEY_IMG_API_URL, "").trim();
+                        String key = prefs.getString(KEY_IMG_API_KEY, "").trim();
+                        String mdl = prefs.getString(KEY_IMG_API_MODEL, "dall-e-3").trim();
+                        dataUrl = AiImageEngine.generateOpenAiCompatDataUrl(url, key, mdl, positive, aspect);
+                    } else {
+                        dataUrl = AiImageEngine.generatePollinationsDataUrl(positive, aspect);
+                    }
+                    db.logAudit("IMAGE_AI", "generate_" + p, positive.length() + " chars (" + aspect + ")", "operator", "ok");
+                    emitEvent("onAiImageReady", dataUrl);
+                    emitEvent("onStudioToast", "AI image generated (" + p + ")!");
+                } catch (Exception e) {
+                    emitEvent("onAiImageError", SafetyGate.redactSecrets(e.getMessage()));
+                }
+            });
+        }
+        @JavascriptInterface
+        public void shareImageDataUrl(String dataUrl) {
+            try {
+                if (dataUrl == null || !dataUrl.contains(",")) {
+                    emitEvent("onStudioToast", "No image to share yet.");
+                    return;
+                }
+                String header = dataUrl.substring(0, dataUrl.indexOf(',')).toLowerCase(Locale.ROOT);
+                boolean isPng = header.contains("image/png");
+                String ext = isPng ? ".png" : ".jpg";
+                String mime = isPng ? "image/png" : "image/jpeg";
+                byte[] bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.DEFAULT);
+                File dir = new File(getCacheDir(), UltronFileProvider.PHOTO_SUBDIR);
+                if (!dir.exists()) dir.mkdirs();
+                File out = new File(dir, "ultron_share_" + System.currentTimeMillis() + ext);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                    fos.write(bytes);
+                }
+                Uri uri = UltronFileProvider.uriForFile(out);
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType(mime);
+                i.putExtra(Intent.EXTRA_STREAM, uri);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent chooser = Intent.createChooser(i, "Share image via...");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(chooser);
+            } catch (Exception e) {
+                emitEvent("onStudioToast", "Share failed: " + e.getMessage());
+            }
+        }
 
         @JavascriptInterface
         public String setSoundboxEnabled(boolean enabled) {
@@ -2693,7 +2940,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         emitEvent("onNativeReply", new JSONObject().put("reply", auto.webSearchWrapped(q)).put("mode", "WEB SEARCH").toString());
                         return;
                     }
-                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.4 ready, Boss. Offline EN/Hinglish commands: play song/video <name>, <name> bajao, pause/next song, study mode, dnd on/off, brightness 25%, call Rahul, read screen, battery batao, torch chalu/band karo.\",\"mode\":\"LOCAL\"}");
+                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.5 ready, Boss. Commands: whatsapp Rahul hi, sms Mom hi, take screenshot, screenshot lo, image prompt <idea>, generate image <prompt>, play song/video <name>, study mode, call Rahul, read screen.\",\"mode\":\"LOCAL\"}");
                 } catch (Exception e) {
                     db.logAudit("PRIME", "agent_error", e.getMessage(), "auto", "error");
                     try { emitEvent("onNativeReply", new JSONObject().put("reply", "Error: " + SafetyGate.redactSecrets(e.getMessage())).put("mode", "ERROR").toString()); } catch (Exception ignored) {}

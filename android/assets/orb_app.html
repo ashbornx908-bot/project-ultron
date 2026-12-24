@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v6.4.0</title>
+<title>Project Ultron v6.5.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -87,8 +87,8 @@
   .orb-info { flex: 1; min-width: 0; }
   .state-label { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: var(--red-bright); }
   .state-sub { font-size: 9px; color: var(--muted); margin-top: 2px; letter-spacing: 0.4px; }
-  .orb-actions { margin-top: 6px; display: flex; gap: 6px; }
-  .mini-btn { background: rgba(30,41,59,0.85); color: var(--text); border: 1px solid rgba(71,85,105,0.75); border-radius: 6px; padding: 5px 9px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.7px; }
+  .orb-actions { margin-top: 6px; display: flex; gap: 5px; flex-wrap: wrap; }
+  .mini-btn { background: rgba(30,41,59,0.85); color: var(--text); border: 1px solid rgba(71,85,105,0.75); border-radius: 6px; padding: 5px 8px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.6px; }
   .mini-btn.mic { border-color: var(--red); color: #fecaca; background: rgba(127,29,29,0.38); }
   .mini-btn.active { border-color: var(--red); color: #fecaca; background: rgba(127,29,29,0.38); }
 
@@ -199,7 +199,7 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v6.4 PRO</span>
+      <span class="mode-pill" id="modePill">v6.5 PRO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -210,10 +210,11 @@
       <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">PRIME · 4 SENTRIES · SOUNDBOX · WEB</div>
+        <div class="state-sub" id="stateSub">TEXT · IMAGE AI · SCREENSHOT · SENTRIES</div>
         <div class="orb-actions">
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
           <button class="mini-btn" onclick="readScreenNow(4)">READ</button>
+          <button class="mini-btn" onclick="takeShot(3, false)">SHOT</button>
           <button class="mini-btn" onclick="silenceVoice()">STOP TTS</button>
           <button class="mini-btn" onclick="openCam()">SCAN</button>
         </div>
@@ -221,10 +222,11 @@
     </div>
     <div class="messages" id="messages"></div>
     <div class="chips">
+      <button class="chip" onclick="prefillChat('whatsapp Rahul hi ')">whatsapp</button>
+      <button class="chip" onclick="prefillChat('generate image ')">ai image</button>
+      <button class="chip" onclick="quickCmd('take screenshot')">screenshot</button>
       <button class="chip" onclick="prefillChat('/sentry research ')">sentry:research</button>
       <button class="chip" onclick="prefillChat('/sentry code ')">sentry:code</button>
-      <button class="chip" onclick="prefillChat('/sentry sec ')">sentry:sec</button>
-      <button class="chip" onclick="prefillChat('/sentry watch ')">sentry:watch</button>
       <button class="chip" onclick="goStudio('web')">web builder</button>
       <button class="chip" onclick="quickCmd('read screen')">read screen</button>
       <button class="chip" onclick="quickCmd('battery batao')">battery batao</button>
@@ -234,7 +236,7 @@
       <button class="chip" onclick="quickCmd('help')">help</button>
     </div>
     <div class="composer">
-      <input id="chatInput" type="text" placeholder="Ask, 'call Rahul', 'read screen' or tap MIC..." autocomplete="off">
+      <input id="chatInput" type="text" placeholder="Say 'whatsapp Rahul hi', 'generate image...', 'screenshot'..." autocomplete="off">
       <button class="send-btn" onclick="sendChat()">SEND</button>
     </div>
   </section>
@@ -254,6 +256,18 @@
         <button class="tile" onclick="doSettings('bluetooth')">BT</button>
       </div>
       <div class="card" id="statusCard">Tap BATTERY to load live device telemetry.</div>
+
+      <div class="section-title">TEXT / WHATSAPP / SHARE MESSAGE</div>
+      <div class="card">
+        <div class="field"><label>RECIPIENT (CONTACT NAME OR PHONE NUMBER)</label><input id="txtRecipient" type="text" placeholder="e.g. Rahul or 9876543210"></div>
+        <div class="field"><label>MESSAGE</label><textarea id="txtBody" rows="2" placeholder="Type your message (10-digit Indian numbers default to +91 for WhatsApp)..."></textarea></div>
+        <div class="btn-row">
+          <button class="secondary-btn" style="margin:0;" onclick="sendTextMode('sms')">SMS</button>
+          <button class="primary-btn" style="margin:0;" onclick="sendTextMode('whatsapp')">WHATSAPP</button>
+          <button class="secondary-btn" style="margin:0;" onclick="sharePlainText()">SHARE</button>
+        </div>
+        <div style="font-size:9px;color:#64748b;margin-top:5px;">Opens pre-filled SMS / WhatsApp / Share sheet so you stay in control and tap Send.</div>
+      </div>
 
       <div class="section-title">PLAY MUSIC &amp; VIDEO BY NAME</div>
       <div class="card">
@@ -299,22 +313,26 @@
         <button class="secondary-btn" onclick="saveStudyCfg()">SAVE WEEKDAY STUDY SCHEDULE</button>
       </div>
 
-      <div class="section-title">READ SCREEN &amp; NEON RED LIVE GLOW</div>
+      <div class="section-title">READ SCREEN, SCREENSHOT &amp; NEON RED GLOW</div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:6px;">
           <span id="screenSvcStatus" style="color:#94a3b8;">Accessibility Service: OFF</span>
           <span id="glowBadge" style="color:#10b981;font-weight:700;">NEON GLOW: ON</span>
         </div>
         <div class="btn-row" style="margin-bottom:6px;">
-          <button class="secondary-btn" onclick="openScreenService()">ENABLE READ SCREEN</button>
-          <button class="primary-btn" onclick="readScreenNow(4)">READ SCREEN (4s)</button>
+          <button class="secondary-btn" style="margin:0;" onclick="openScreenService()">ENABLE SERVICE</button>
+          <button class="primary-btn" style="margin:0;" onclick="readScreenNow(4)">READ SCREEN (4s)</button>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="secondary-btn" style="margin:0;" onclick="takeShot(3, false)">TAKE SHOT (3s)</button>
+          <button class="secondary-btn" style="margin:0;" onclick="takeShot(3, true)">SHOT + OCR (3s)</button>
         </div>
         <div class="toggle-row">
           <span>Neon Red Border Glow When Live</span>
           <input id="cfgLiveGlow" type="checkbox" checked onchange="toggleLiveGlow(this.checked)">
         </div>
         <div style="font-size:9px;color:#64748b;line-height:1.35;">
-          Read-only: skips password fields and never taps/types. For sideloaded APKs on Android 13+, tap App Info → ⋮ → Allow restricted settings before enabling Accessibility. No Accessibility needed if you just Share a screenshot to Ultron!
+          Read-only: skips password fields and hides Neon Glow during screenshot capture. Android 11+ saves PNG to Pictures/ProjectUltron/ and loads preview in STUDIO → PHOTO. For sideloaded APKs on Android 13+, tap App Info → ⋮ → Allow restricted settings before enabling Accessibility.
         </div>
       </div>
 
@@ -446,8 +464,59 @@
       </div>
     </div>
 
-    <!-- 3B. PHOTO EDITOR -->
+    <!-- 3B. PHOTO EDITOR & AI IMAGE STUDIO -->
     <div id="st-photo" class="studio-pane">
+      <div class="card">
+        <div class="head"><span>AI IMAGE PROMPT &amp; GENERATOR</span><span>ANY AI</span></div>
+        <div class="field">
+          <label>IDEA OR IMAGE PROMPT</label>
+          <textarea id="aiImgPrompt" rows="3" placeholder="e.g. futuristic neon red superbike in Mumbai rain, cinematic lighting"></textarea>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="flex:1;margin:0;"><label>STYLE</label>
+            <select id="aiImgStyle">
+              <option value="cinematic">Cinematic</option>
+              <option value="photoreal">Photoreal</option>
+              <option value="anime">Anime</option>
+              <option value="youtube thumb">YouTube Thumb</option>
+              <option value="3d render">3D Render</option>
+              <option value="logo minimal">Logo / Minimal</option>
+              <option value="neon ultron">Neon Ultron</option>
+            </select>
+          </div>
+          <div class="field" style="width:82px;margin:0;"><label>ASPECT</label>
+            <select id="aiImgAspect">
+              <option value="1:1">1:1</option>
+              <option value="9:16">9:16</option>
+              <option value="16:9">16:9</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>IMAGE PROVIDER</label>
+          <select id="aiImgProvider">
+            <option value="pollinations">Pollinations AI (Free · No Key)</option>
+            <option value="imagen">Gemini Imagen 3 (Saved Gemini Key)</option>
+            <option value="custom">Custom / OpenAI-Compatible API (CONFIG)</option>
+          </select>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="secondary-btn" style="margin:0;" onclick="enhanceImgPrompt()">ENHANCE PROMPT</button>
+          <button class="primary-btn" style="margin:0;" onclick="genAiImage()">GENERATE IMAGE</button>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="mini-btn" style="flex:1;" onclick="copyImgPrompt()">COPY PROMPT</button>
+          <button class="mini-btn" style="flex:1;" onclick="goTab('settings')">CUSTOM API CFG</button>
+        </div>
+        <div id="aiImgStatus" style="font-size:9px;color:#94a3b8;line-height:1.35;">Enhance a prompt for Midjourney/Flux/Ideogram/DALL-E or generate directly here.</div>
+        <img id="aiImgPreview" alt="Generated AI image preview" style="display:none;width:100%;max-height:280px;object-fit:contain;margin-top:8px;border:1px solid rgba(239,68,68,0.45);border-radius:8px;background:#02040a;">
+        <div id="aiImgActions" class="btn-row" style="display:none;margin-top:6px;">
+          <button class="primary-btn" style="margin:0;" onclick="editAiImgInPhoto()">EDIT IN PHOTO</button>
+          <button class="secondary-btn" style="margin:0;" onclick="saveAiImg()">SAVE JPEG</button>
+          <button class="secondary-btn" style="margin:0;" onclick="shareAiImg()">SHARE</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="btn-row" style="margin-bottom:6px;">
           <button class="secondary-btn" onclick="pickPhoto()">LOAD PHOTO</button>
@@ -699,6 +768,15 @@
         <button class="secondary-btn" onclick="clearKey()">REMOVE SAVED API KEYS</button>
       </div>
 
+      <div class="section-title">CUSTOM IMAGE AI API (OPTIONAL · ANY AI)</div>
+      <div class="card">
+        <div class="field"><label>OPENAI-COMPATIBLE ENDPOINT URL</label><input id="cfgImgUrl" type="text" placeholder="https://api.openai.com/v1/images/generations"></div>
+        <div class="field"><label>IMAGE API KEY (PRIVATE ON DEVICE · OPTIONAL FOR LOCAL)</label><input id="cfgImgKey" type="password" placeholder="sk-... / Together / Fireworks key"></div>
+        <div class="field"><label>MODEL</label><input id="cfgImgModel" type="text" value="dall-e-3" placeholder="dall-e-3 / gpt-image-1 / flux"></div>
+        <button class="secondary-btn" onclick="saveImgApiCfg()">SAVE IMAGE AI</button>
+        <div style="font-size:9px;color:#64748b;line-height:1.35;">Works with OpenAI, Together AI, Fireworks, or any self-hosted SD Forge / ComfyUI OpenAI-compatible bridge. Leave blank to use Pollinations Free or Gemini Imagen 3.</div>
+      </div>
+
       <div class="section-title">OWNER-ONLY VOICE LOCK (BIO / PIN PROTECTED)</div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:6px;">
@@ -764,7 +842,7 @@
   window.pState = pState;
 
   const MODES = {
-    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'VOICE LOCK · CONTACTS · READ SCREEN · WEB' },
+    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'TEXT · IMAGE AI · SCREENSHOT · SENTRIES' },
     listening: { speed: 0.04,  pulse: 0.13, color: [248,113,113], sub: 'LISTENING · SPEAK NOW' },
     thinking:  { speed: 0.085, pulse: 0.13, color: [245,158,11],  sub: 'AGENT LOOP & POLICY CHECK' },
     speaking:  { speed: 0.06,  pulse: 0.18, color: [239,68,68],   sub: 'STREAMING TTS · TAP STOP TTS' },
@@ -789,6 +867,25 @@
     if (!hasNative) return;
     UltronNative.readScreen(delaySec !== undefined ? delaySec : 4);
   };
+  window.takeShot = (delaySec, analyze) => {
+    if (!hasNative) return;
+    UltronNative.takeScreenshot(delaySec !== undefined ? delaySec : 3, !!analyze);
+  };
+  window.sendTextMode = mode => {
+    if (!hasNative) return;
+    const rec = document.getElementById('txtRecipient').value.trim();
+    const msg = document.getElementById('txtBody').value.trim();
+    if (!rec) { showToast('Enter a contact name or phone number.'); return; }
+    const out = UltronNative.lookupContactMode(rec, mode, msg);
+    showToast(out);
+    if (out.toLowerCase().includes('found ')) window.goTab('chat');
+  };
+  window.sharePlainText = () => {
+    if (!hasNative) return;
+    const msg = document.getElementById('txtBody').value.trim();
+    if (!msg) { showToast('Type a message to share first.'); return; }
+    showToast(UltronNative.shareTextMessage(msg));
+  };
   window.openScreenService = () => {
     if (hasNative) showToast(UltronNative.openAccessibilitySettings());
   };
@@ -809,7 +906,8 @@
       div.className = 'msg bot';
       const tag = document.createElement('span');
       tag.className = 'tag';
-      tag.textContent = 'CONTACTS // SELECT ' + (data.kind === 'sms' ? 'SMS' : 'CALL');
+      const label = data.kind === 'whatsapp' ? 'WHATSAPP' : (data.kind === 'sms' ? 'SMS' : 'CALL');
+      tag.textContent = 'CONTACTS // SELECT ' + label;
       div.appendChild(tag);
       (data.contacts || []).forEach(c => {
         const btn = document.createElement('button');
@@ -820,7 +918,8 @@
         btn.textContent = `${c.name} · ${c.number} (${c.type || 'Phone'})`;
         btn.onclick = () => {
           if (!hasNative) return;
-          if (data.kind === 'sms') UltronNative.smsNumber(c.number, data.smsBody || '');
+          if (data.kind === 'whatsapp') UltronNative.sendWhatsApp(c.number, data.smsBody || '');
+          else if (data.kind === 'sms') UltronNative.smsNumber(c.number, data.smsBody || '');
           else UltronNative.dialNumber(c.number);
         };
         div.appendChild(btn);
@@ -1076,6 +1175,102 @@
     if (hasNative) UltronNative.saveEditedPhoto('ultron_edit.jpg', document.getElementById('photoCanvas').toDataURL('image/jpeg', 0.92));
   };
   renderPhoto();
+
+  // ---- STUDIO: AI IMAGE PROMPTS & MULTI-PROVIDER GENERATOR ----
+  let lastAiImgDataUrl = '';
+  window.enhanceImgPrompt = () => {
+    const idea = document.getElementById('aiImgPrompt').value.trim();
+    if (!idea) { showToast('Enter a short image idea first.'); return; }
+    const style = document.getElementById('aiImgStyle').value;
+    const aspect = document.getElementById('aiImgAspect').value;
+    document.getElementById('aiImgStatus').textContent = 'Enhancing prompt for Midjourney / Flux / Imagen / DALL-E...';
+    if (hasNative) UltronNative.enhanceImagePrompt(idea, style, aspect);
+  };
+  window.genAiImage = () => {
+    const prompt = document.getElementById('aiImgPrompt').value.trim();
+    if (!prompt) { showToast('Enter or enhance a prompt first.'); return; }
+    const provider = document.getElementById('aiImgProvider').value;
+    const aspect = document.getElementById('aiImgAspect').value;
+    document.getElementById('aiImgStatus').textContent = 'Generating image via ' + provider + '... (10–40s)';
+    document.getElementById('aiImgActions').style.display = 'none';
+    if (hasNative) UltronNative.generateAiImage(provider, prompt, aspect);
+  };
+  window.copyImgPrompt = () => {
+    const txt = document.getElementById('aiImgPrompt').value.trim();
+    if (!txt) { showToast('Prompt box is empty.'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => showToast('Prompt copied!')).catch(() => fallbackCopy(txt));
+    } else fallbackCopy(txt);
+  };
+  function fallbackCopy(txt) {
+    const el = document.getElementById('aiImgPrompt');
+    el.focus(); el.select();
+    try { document.execCommand('copy'); showToast('Prompt copied!'); } catch { showToast('Long-press text to copy.'); }
+  }
+  window.editAiImgInPhoto = () => {
+    if (!lastAiImgDataUrl) { showToast('Generate an image first.'); return; }
+    window.onPhotoLoaded(lastAiImgDataUrl);
+    document.getElementById('photoCanvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  window.saveAiImg = () => {
+    if (!lastAiImgDataUrl || !hasNative) { showToast('Generate an image first.'); return; }
+    const im = document.getElementById('aiImgPreview');
+    if (im && im.naturalWidth > 0) {
+      const cv = document.createElement('canvas');
+      cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+      cv.getContext('2d').drawImage(im, 0, 0);
+      UltronNative.saveEditedPhoto('ultron_ai_img.jpg', cv.toDataURL('image/jpeg', 0.92));
+    } else {
+      UltronNative.saveEditedPhoto('ultron_ai_img.jpg', lastAiImgDataUrl);
+    }
+  };
+  window.shareAiImg = () => {
+    if (!lastAiImgDataUrl || !hasNative) { showToast('Generate an image first.'); return; }
+    UltronNative.shareImageDataUrl(lastAiImgDataUrl);
+  };
+  window.onImagePromptReady = txt => {
+    document.getElementById('aiImgPrompt').value = txt || '';
+    document.getElementById('aiImgStatus').textContent = 'Enhanced prompt ready! Copy for any AI or tap GENERATE IMAGE.';
+    showToast('Enhanced prompt ready!');
+  };
+  window.onAiImageReady = dataUrl => {
+    lastAiImgDataUrl = dataUrl || '';
+    const im = document.getElementById('aiImgPreview');
+    im.src = lastAiImgDataUrl;
+    im.style.display = lastAiImgDataUrl ? 'block' : 'none';
+    document.getElementById('aiImgActions').style.display = lastAiImgDataUrl ? 'flex' : 'none';
+    document.getElementById('aiImgStatus').textContent = 'Generated! Tap EDIT IN PHOTO, SAVE JPEG, or SHARE.';
+  };
+  window.onAiImageError = msg => {
+    document.getElementById('aiImgStatus').textContent = msg || 'Generation failed.';
+    showToast(msg || 'Image generation failed.');
+  };
+  window.onOpenImageAi = jsonStr => {
+    try {
+      const d = JSON.parse(jsonStr);
+      window.goStudio('photo');
+      if (d.prompt) document.getElementById('aiImgPrompt').value = d.prompt;
+      if (d.style) {
+        const st = String(d.style).toLowerCase();
+        const sel = document.getElementById('aiImgStyle');
+        for (let i = 0; i < sel.options.length; i++) {
+          if (sel.options[i].value === st || st.includes(sel.options[i].value.split(' ')[0])) {
+            sel.selectedIndex = i; break;
+          }
+        }
+      }
+      if (d.aspect && ['1:1', '9:16', '16:9'].includes(d.aspect)) {
+        document.getElementById('aiImgAspect').value = d.aspect;
+      }
+      if (d.generate) window.genAiImage();
+      else window.enhanceImgPrompt();
+    } catch {}
+  };
+  window.onScreenshotCaptured = dataUrl => {
+    window.goStudio('photo');
+    window.onPhotoLoaded(dataUrl);
+    showToast('Screenshot saved & loaded into PHOTO editor!');
+  };
 
   // ---- STUDIO: VIDEO CLIPPER & RANKING ----
   window.pickVideoFile = () => { if (hasNative) UltronNative.pickVideo(); };
@@ -1464,13 +1659,15 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v6.4.0:\n' +
-        '• MEDIA BY NAME: "play song sahiba", "play video bmw edit", "play X on spotify/yt music", "gaana roko", "agla gaana"\n' +
+        'PROJECT ULTRON v6.5.0:\n' +
+        '• TEXTING: "whatsapp Rahul hi", "send sms Rahul omw", or AUTO → TEXT / WHATSAPP / SHARE\n' +
+        '• AI IMAGES: "image prompt <idea>", "generate image <idea>" (Pollinations Free / Gemini Imagen 3 / Any OpenAI API)\n' +
+        '• SCREENSHOT: "take screenshot", "screenshot lo", "screenshot ocr" (saves PNG + opens PHOTO editor)\n' +
+        '• MEDIA BY NAME: "play song sahiba", "play video bmw edit", "play X on spotify/yt music", "gaana roko"\n' +
         '• EVERYDAY AUTO: "study mode", "dnd on/off", "brightness 25%", Charger Full Alert (95%)\n' +
         '• PRIME & 4 SENTRIES: /sentry research|code|sec|watch <task> + Metallic Voice DSP\n' +
-        '• UPI SOUNDBOX, TRIAGE, PRICE WATCH & 1-TAP WORKFLOWS\n' +
-        '• STUDIO: DOCS / PHOTO / VIDEO (15m Radar + ZIP) / GROWTH / WEB Builder\n' +
-        '• VOICE LOCK, CONTACTS CALL/SMS, READ SCREEN + NEON RED GLOW, 128-dim RAG', 'HELP', false);
+        '• UPI SOUNDBOX, TRIAGE, PRICE WATCH, WORKFLOWS, STUDIO (DOCS/PHOTO/VIDEO/GROWTH/WEB)\n' +
+        '• VOICE LOCK, CONTACTS CALL/SMS/WA, READ SCREEN + NEON RED GLOW, 128-dim RAG', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
@@ -1624,8 +1821,14 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.4 PRO'));
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.5 PRO'));
     syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
+    const iUrl = document.getElementById('cfgImgUrl');
+    if (iUrl) iUrl.value = cfg.imgApiUrl || '';
+    const iKey = document.getElementById('cfgImgKey');
+    if (iKey) iKey.placeholder = cfg.hasImgApiKey ? 'Saved on device (enter new to replace)' : 'sk-... / Together / Fireworks key';
+    const iMdl = document.getElementById('cfgImgModel');
+    if (iMdl) iMdl.value = cfg.imgApiModel || 'dall-e-3';
     liveGlowPref = cfg.liveGlowEnabled !== false;
     const gChk = document.getElementById('cfgLiveGlow');
     if (gChk) gChk.checked = liveGlowPref;
@@ -1869,6 +2072,17 @@
     document.getElementById('cfgKey').value = ''; document.getElementById('cfgHaToken').value = ''; document.getElementById('cfgBackendTok').value = '';
     loadSettings(); showToast('Settings saved privately on device.');
   };
+  window.saveImgApiCfg = () => {
+    if (!hasNative) return;
+    UltronNative.saveImageApiConfig(
+      document.getElementById('cfgImgUrl').value.trim(),
+      document.getElementById('cfgImgKey').value.trim(),
+      document.getElementById('cfgImgModel').value.trim() || 'dall-e-3'
+    );
+    document.getElementById('cfgImgKey').value = '';
+    loadSettings();
+    showToast('Custom Image AI API saved privately on device.');
+  };
   window.clearKey = () => { if (hasNative) { UltronNative.clearGeminiKey(); loadSettings(); showToast('Saved keys removed.'); } };
   window.savePin = () => { if (!hasNative) return; const r = JSON.parse(UltronNative.setPin(document.getElementById('newPinInput').value.trim())); document.getElementById('newPinInput').value = ''; showToast(r.ok ? 'PIN lock enabled.' : r.error); };
   window.disablePin = () => {
@@ -1884,7 +2098,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v6.4.0 online, Boss.\nNEW from your two guides:\n• Play Music & Video by Name (local MediaStore first → Spotify / YT Music / YouTube fallback)\n• Media Controls: PREV / PLAY-PAUSE / STOP / NEXT ("gaana roko", "agla gaana")\n• Auto Study Mode (DND + 20% vol + Study app, weekday Mon–Fri schedule)\n• Screen Brightness slider + Do Not Disturb toggles\n• Charger Full Alert (≥95% unplug reminder) + Unrestricted Battery shortcut', 'ULTRON // v6.4.0', false);
+  addMsg('bot', 'Project Ultron v6.5.0 online, Boss.\nNEW in v6.5.0:\n• Texting: WhatsApp draft (+91 default), SMS & Share Sheet with contact picker ("whatsapp Rahul hi")\n• AI Image Studio (STUDIO → PHOTO): Prompt Enhancer (7 styles) + Pollinations Free, Gemini Imagen 3 & any OpenAI-compatible Image API\n• Native Screenshot: "take screenshot" / "screenshot ocr" / SHOT button (hides Neon Glow, saves PNG to Pictures/ProjectUltron/ & opens PHOTO editor)', 'ULTRON // v6.5.0', false);
 })();
 </script>
 </body>
