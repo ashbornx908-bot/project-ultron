@@ -34,6 +34,12 @@ public class BootReceiver extends BroadcastReceiver {
                     sp.getInt(BriefingReceiver.KEY_BRIEFING_MIN, 30)
                 );
             }
+            if (sp.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false)) {
+                SentryWatchReceiver.schedule(ctx);
+            }
+            if (db.listWebWatchesJson().length() > 0) {
+                PriceWatchReceiver.scheduleHalfDaily(ctx);
+            }
         } catch (Exception ignored) {
         } finally {
             db.close();

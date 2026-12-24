@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v6.2.0</title>
+<title>Project Ultron v6.3.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -199,7 +199,7 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v6.2 PRO</span>
+      <span class="mode-pill" id="modePill">v6.3 PRO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -210,7 +210,7 @@
       <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">VOICE LOCK · CONTACTS · READ SCREEN · WEB</div>
+        <div class="state-sub" id="stateSub">PRIME · 4 SENTRIES · SOUNDBOX · WEB</div>
         <div class="orb-actions">
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
           <button class="mini-btn" onclick="readScreenNow(4)">READ</button>
@@ -221,6 +221,10 @@
     </div>
     <div class="messages" id="messages"></div>
     <div class="chips">
+      <button class="chip" onclick="prefillChat('/sentry research ')">sentry:research</button>
+      <button class="chip" onclick="prefillChat('/sentry code ')">sentry:code</button>
+      <button class="chip" onclick="prefillChat('/sentry sec ')">sentry:sec</button>
+      <button class="chip" onclick="prefillChat('/sentry watch ')">sentry:watch</button>
       <button class="chip" onclick="goStudio('web')">web builder</button>
       <button class="chip" onclick="quickCmd('read screen')">read screen</button>
       <button class="chip" onclick="quickCmd('battery batao')">battery batao</button>
@@ -287,6 +291,64 @@
           <button class="mini-btn" onclick="loadApps()">LOAD</button>
         </div>
         <div class="app-grid" id="appGrid"></div>
+      </div>
+
+      <div class="section-title">UPI PAYMENT SOUNDBOX (OPT-IN)</div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:6px;">
+          <span id="sbAccessStatus" style="color:#94a3b8;">Notification Access: OFF</span>
+          <span id="sbTodayTotal" style="color:#10b981;font-weight:700;">Today: ₹0</span>
+        </div>
+        <div class="toggle-row">
+          <span>Speak Incoming UPI Payments</span>
+          <input id="cfgSoundbox" type="checkbox" onchange="toggleSoundbox(this.checked)">
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="secondary-btn" onclick="openNotifAccess()">ENABLE ACCESS</button>
+          <button class="secondary-btn" onclick="loadPayments()">REFRESH</button>
+        </div>
+        <div id="paymentList" style="font-size:10px;color:#94a3b8;max-height:110px;overflow-y:auto;">No incoming payments logged yet. OTPs &amp; chats are strictly ignored.</div>
+      </div>
+
+      <div class="section-title">MESSAGE / EMAIL TRIAGE &amp; DRAFT REPLY</div>
+      <div class="card">
+        <textarea id="triageInput" rows="2" placeholder="Paste email, DM, or notice to classify intent &amp; draft reply..."></textarea>
+        <button class="secondary-btn" style="margin-top:6px;" onclick="runTriage()">CLASSIFY &amp; DRAFT REPLY</button>
+        <div id="triageOut" style="white-space:pre-wrap;font-size:10px;color:#e2e8f0;margin-top:4px;line-height:1.4;"></div>
+      </div>
+
+      <div class="section-title">NO-API PRICE &amp; WEB WATCH</div>
+      <div class="card">
+        <div class="field"><label>LABEL</label><input id="pwLabel" type="text" placeholder="e.g. Mic Deal"></div>
+        <div class="field"><label>PAGE URL (HTTP/HTTPS)</label><input id="pwUrl" type="text" placeholder="https://example.com/product"></div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="flex:1;margin:0;"><label>TARGET ₹</label><input id="pwTarget" type="number" min="0" value="0"></div>
+          <div class="field" style="flex:1;margin:0;"><label>KEYWORD (OPT)</label><input id="pwKw" type="text" placeholder="In stock"></div>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="primary-btn" style="margin:0;" onclick="addWatch()">+ WATCH</button>
+          <button class="secondary-btn" style="margin:0;" onclick="checkWatchesNow()">CHECK NOW</button>
+        </div>
+        <div id="watchList" style="display:flex;flex-direction:column;gap:5px;font-size:10px;color:#94a3b8;"></div>
+      </div>
+
+      <div class="section-title">1-TAP WORKFLOWS (DEVICE + n8n / MAKE / ZAPIER)</div>
+      <div class="card">
+        <div class="field"><label>WORKFLOW NAME</label><input id="wfName" type="text" placeholder="e.g. Studio Mode"></div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="flex:1;margin:0;"><label>LAUNCH APP (OPT)</label><input id="wfApp" type="text" placeholder="YouTube Studio"></div>
+          <div class="field" style="width:74px;margin:0;"><label>VOL %</label><input id="wfVol" type="number" min="0" max="100" value="60"></div>
+        </div>
+        <div class="toggle-row">
+          <span>Torch ON (unchecked = OFF)</span>
+          <input id="wfTorch" type="checkbox">
+        </div>
+        <div class="toggle-row">
+          <span>Also POST Outbound Webhook</span>
+          <input id="wfWebhook" type="checkbox">
+        </div>
+        <button class="secondary-btn" onclick="saveWorkflow()">+ SAVE WORKFLOW</button>
+        <div id="wfList" style="display:flex;flex-direction:column;gap:5px;margin-top:4px;"></div>
       </div>
 
       <div class="section-title">TIER 3 APPROVALS &amp; WEBHOOKS</div>
@@ -543,6 +605,22 @@
         <div class="toggle-row"><span>Hands-Free Voice Loop</span><input id="cfgHandsFree" type="checkbox"></div>
       </div>
 
+      <div class="section-title">MOVIE PERSONA, METALLIC VOICE &amp; SENTRY-WATCH</div>
+      <div class="card">
+        <div class="field"><label>AI PERSONA</label>
+          <select id="cfgPersona">
+            <option value="movie">Movie Ultron (Cold Tactical PRIME)</option>
+            <option value="assistant">Standard Assistant</option>
+          </select>
+        </div>
+        <div class="toggle-row"><span>Metallic Echo Voice Filter (14ms DSP)</span><input id="cfgMetallic" type="checkbox" checked></div>
+        <div class="field"><label>GENERIC WEBHOOK URL (n8n / MAKE / ZAPIER / IFTTT)</label><input id="cfgGenWebhook" type="text" placeholder="https://hook.make.com/... or n8n webhook"></div>
+        <button class="secondary-btn" onclick="savePersonaCfg()">SAVE PERSONA, VOICE &amp; WEBHOOK</button>
+        <div class="toggle-row" style="margin-top:6px;"><span>SENTRY-WATCH Low-Battery Auto-Alert</span><input id="cfgSentryOn" type="checkbox"></div>
+        <div class="field"><label>ALERT THRESHOLD (%)</label><input id="cfgSentryPct" type="number" min="5" max="50" value="20"></div>
+        <button class="secondary-btn" onclick="saveSentryCfg()">SAVE SENTRY-WATCH</button>
+      </div>
+
       <div class="section-title">DAILY PROACTIVE CREATOR BRIEFING</div>
       <div class="card">
         <div class="toggle-row"><span>Enable Daily Notification Briefing</span><input id="cfgBriefOn" type="checkbox"></div>
@@ -759,7 +837,7 @@
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
     document.getElementById('scr-' + name).classList.add('active');
     (btn || document.querySelector(`nav button[data-nav="${name}"]`)).classList.add('active');
-    if (name === 'auto') { loadSettings(); loadReminders(); renderApprovals(); if (!allApps.length) loadApps(); }
+    if (name === 'auto') { loadSettings(); loadReminders(); renderApprovals(); loadPayments(); loadWebWatches(); loadWorkflows(); if (!allApps.length) loadApps(); }
     if (name === 'memory') loadMemories();
     if (name === 'settings') { loadSettings(); loadAudit(); }
   };
@@ -1329,6 +1407,7 @@
 
   // ---- CHAT ----
   window.quickCmd = txt => { document.getElementById('chatInput').value = txt; sendChat(); };
+  window.prefillChat = txt => { const el = document.getElementById('chatInput'); el.value = txt; el.focus(); };
   window.sendChat = () => {
     const inp = document.getElementById('chatInput'), text = inp.value.trim();
     if (!text) return; inp.value = ''; addMsg('user', text);
@@ -1337,13 +1416,13 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v6.2.0:\n' +
-        '• STUDIO → WEB: AI Website Builder + offline templates + sandboxed live preview + .HTML / .ZIP export\n' +
-        '• CONTACTS CALL/SMS: "call Rahul", "Rahul ko call karo", "sms Mom hi"\n' +
-        '• READ SCREEN + NEON RED GLOW: "read screen", "screen padho", or Share screenshot\n' +
-        '• OWNER VOICE LOCK: 20-dim voiceprint; OFF/Clear needs Fingerprint or PIN\n' +
-        '• STUDIO → DOCS / PHOTO / VIDEO (15m Radar + ZIP) / GROWTH (Trends + YT Keywords)\n' +
-        '• RAG: 128-dim search + AI compress + 16-fact cluster graph', 'HELP', false);
+        'PROJECT ULTRON v6.3.0:\n' +
+        '• PRIME & 4 SENTRIES: /sentry research|code|sec|watch <task> + Movie Ultron persona\n' +
+        '• METALLIC VOICE: 14ms PCM echo DSP + SENTRY-WATCH low-battery watchdog\n' +
+        '• UPI SOUNDBOX: Opt-in payment alerts (ignores OTPs/chats) + today total\n' +
+        '• TRIAGE, PRICE WATCH & 1-TAP WORKFLOWS (n8n/Make/Zapier/IFTTT)\n' +
+        '• STUDIO: DOCS / PHOTO / VIDEO (15m Radar + ZIP) / GROWTH / WEB Builder\n' +
+        '• VOICE LOCK, CONTACTS CALL/SMS, READ SCREEN + NEON RED GLOW, 128-dim RAG', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
@@ -1497,7 +1576,7 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.2 PRO'));
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.3 PRO'));
     syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
     liveGlowPref = cfg.liveGlowEnabled !== false;
     const gChk = document.getElementById('cfgLiveGlow');
@@ -1509,8 +1588,118 @@
       sEl.textContent = cfg.screenServiceEnabled ? 'Accessibility Service: ACTIVE ✓' : 'Accessibility Service: OFF';
       sEl.style.color = cfg.screenServiceEnabled ? '#10b981' : '#94a3b8';
     }
+    const pSel = document.getElementById('cfgPersona');
+    if (pSel) pSel.value = cfg.persona || 'movie';
+    const mChk = document.getElementById('cfgMetallic');
+    if (mChk) mChk.checked = cfg.metallicVoice !== false;
+    const gw = document.getElementById('cfgGenWebhook');
+    if (gw) gw.value = cfg.genericWebhookUrl || '';
+    const swChk = document.getElementById('cfgSentryOn');
+    if (swChk) swChk.checked = !!cfg.sentryEnabled;
+    const swPct = document.getElementById('cfgSentryPct');
+    if (swPct) swPct.value = cfg.sentryBatteryPct !== undefined ? cfg.sentryBatteryPct : 20;
+    const sbChk = document.getElementById('cfgSoundbox');
+    if (sbChk) sbChk.checked = !!cfg.soundboxEnabled;
+    const sbEl = document.getElementById('sbAccessStatus');
+    if (sbEl) {
+      sbEl.textContent = cfg.notifAccessActive ? 'Notification Access: ACTIVE ✓' : 'Notification Access: OFF';
+      sbEl.style.color = cfg.notifAccessActive ? '#10b981' : '#94a3b8';
+    }
     if (cfg.hasPin && !cfg.unlocked) document.getElementById('lockOverlay').classList.add('open');
   }
+  window.savePersonaCfg = () => {
+    if (!hasNative) return;
+    UltronNative.savePersonaAndVoice(
+      document.getElementById('cfgPersona').value,
+      document.getElementById('cfgMetallic').checked,
+      document.getElementById('cfgGenWebhook').value.trim()
+    );
+    showToast('Persona, Metallic Voice & Webhook saved.');
+  };
+  window.saveSentryCfg = () => {
+    if (!hasNative) return;
+    UltronNative.saveSentryWatch(
+      document.getElementById('cfgSentryOn').checked,
+      parseInt(document.getElementById('cfgSentryPct').value || '20', 10)
+    );
+    showToast(document.getElementById('cfgSentryOn').checked ? 'SENTRY-WATCH battery watchdog armed.' : 'SENTRY-WATCH disabled.');
+  };
+  window.toggleSoundbox = on => {
+    if (!hasNative) return;
+    UltronNative.setSoundboxEnabled(!!on);
+    showToast(on ? 'UPI Payment Soundbox ON (ensure Notification Access is enabled).' : 'UPI Soundbox OFF.');
+  };
+  window.openNotifAccess = () => { if (hasNative) showToast(UltronNative.openNotificationAccessSettings()); };
+  window.loadPayments = () => {
+    if (!hasNative) return;
+    const d = JSON.parse(UltronNative.getPaymentsSummary() || '{"today_total":0,"items":[]}');
+    document.getElementById('sbTodayTotal').textContent = 'Today: ₹' + (d.today_total || 0);
+    const items = d.items || [];
+    document.getElementById('paymentList').innerHTML = items.length ? items.map(p => {
+      const tm = new Date(p.created_at_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return `<div style="padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.12);display:flex;justify-content:space-between;"><span><b>₹${p.amount}</b> · ${esc(p.sender)}</span><span>${tm}</span></div>`;
+    }).join('') : 'No incoming payments logged yet. OTPs & chats are strictly ignored.';
+  };
+  window.runTriage = () => {
+    if (!hasNative) return;
+    document.getElementById('triageOut').textContent = 'Classifying message & drafting reply...';
+    UltronNative.triageMessage(document.getElementById('triageInput').value);
+  };
+  window.onTriageResult = txt => { document.getElementById('triageOut').textContent = txt; };
+  window.addWatch = () => {
+    if (!hasNative) return;
+    const r = JSON.parse(UltronNative.addWebWatch(
+      document.getElementById('pwLabel').value.trim() || 'Watch',
+      document.getElementById('pwUrl').value.trim(),
+      parseFloat(document.getElementById('pwTarget').value || '0'),
+      document.getElementById('pwKw').value.trim()
+    ));
+    if (!r.ok) { showToast(r.error || 'Invalid URL.'); return; }
+    document.getElementById('pwLabel').value = '';
+    document.getElementById('pwUrl').value = '';
+    document.getElementById('pwKw').value = '';
+    loadWebWatches(); showToast('Price / Web watch saved!');
+  };
+  window.delWatch = id => { if (hasNative) { UltronNative.deleteWebWatch(id); loadWebWatches(); } };
+  window.checkWatchesNow = () => { if (hasNative) UltronNative.checkWebWatchesNow(); };
+  window.loadWebWatches = () => {
+    if (!hasNative) return;
+    const items = JSON.parse(UltronNative.getWebWatches() || '[]');
+    document.getElementById('watchList').innerHTML = items.length ? items.map(w =>
+      `<div style="border-top:1px solid rgba(148,163,184,0.12);padding-top:5px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;"><b>${esc(w.label)}</b> · ${w.last_price > 0 ? ('last ₹' + w.last_price) : 'unchecked'}${w.target_price > 0 ? (' (≤ ₹' + w.target_price + ')') : ''}${w.keyword ? (' · "' + esc(w.keyword) + '"') : ''}</span>
+        <button class="del-btn" onclick="delWatch(${w.id})">DEL</button></div>`
+    ).join('') : 'No active URL watches.';
+  };
+  window.saveWorkflow = () => {
+    if (!hasNative) return;
+    const name = document.getElementById('wfName').value.trim() || 'Preset';
+    const act = {
+      name,
+      app: document.getElementById('wfApp').value.trim(),
+      volume: parseInt(document.getElementById('wfVol').value || '60', 10),
+      torch: document.getElementById('wfTorch').checked,
+      fireWebhook: document.getElementById('wfWebhook').checked
+    };
+    UltronNative.addWorkflow(name, JSON.stringify(act));
+    document.getElementById('wfName').value = '';
+    loadWorkflows(); showToast('Saved workflow: ' + name);
+  };
+  window.runWf = idx => {
+    if (!hasNative || !window._workflows || !window._workflows[idx]) return;
+    UltronNative.runWorkflow(window._workflows[idx].action_json);
+  };
+  window.delWf = id => { if (hasNative) { UltronNative.deleteWorkflow(id); loadWorkflows(); } };
+  window.loadWorkflows = () => {
+    if (!hasNative) return;
+    const items = JSON.parse(UltronNative.getWorkflows() || '[]');
+    window._workflows = items;
+    document.getElementById('wfList').innerHTML = items.length ? items.map((w, i) =>
+      `<div style="border-top:1px solid rgba(148,163,184,0.12);padding-top:5px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <span style="flex:1;font-size:10px;"><b>${esc(w.name)}</b></span>
+        <div class="act-row"><button class="mini-btn mic" onclick="runWf(${i})">RUN</button><button class="del-btn" onclick="delWf(${w.id})">DEL</button></div></div>`
+    ).join('') : '<span style="font-size:10px;color:#94a3b8;">No saved workflows yet.</span>';
+  };
   function syncVoiceLockUi(enabled, hasPrint, thr) {
     const pEl = document.getElementById('vlPrintStatus');
     const bEl = document.getElementById('vlLockBadge');
@@ -1602,7 +1791,7 @@
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v6.2.0 online, Boss!\nNEW:\n• STUDIO → WEB: AI Website Builder (prompt → build/refine)\n• 5 offline starter templates (Landing, Portfolio, Creator Bio, Pricing, Blank)\n• Sandboxed Live Preview (Mobile 360px / Desktop / Split Code view)\n• Export single .HTML or multi-file .ZIP (index.html + style.css + script.js + README)\n• Shortcut: "build website ..." or "website banao ..."', 'ULTRON // v6.2.0', false);
+  addMsg('bot', 'Project Ultron v6.3.0 online, Boss.\nAdded missing items from your two guides:\n• Cold Movie-Style PRIME Persona + 4 SENTRY roles (/sentry research|code|sec|watch)\n• Pure-Java Metallic Echo Voice DSP (14ms)\n• SENTRY-WATCH Low-Battery Auto-Alert (+ MacroDroid event webhook)\n• Opt-in UPI Payment Soundbox (ignores OTPs/chats)\n• Message/Email Triage & Draft Reply\n• No-API Price & Web Watch + 1-Tap Workflows (n8n/Make/Zapier/IFTTT)', 'ULTRON // v6.3.0', false);
 })();
 </script>
 </body>

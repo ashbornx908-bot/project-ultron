@@ -23,7 +23,7 @@ import java.util.Locale;
  */
 public class UltronDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "ultron_local.db";
-    private static final int DB_VERSION = 3;
+    private static final int DB_VERSION = 4;
     private static final int EMBED_DIM = 128;
 
     public UltronDbHelper(Context ctx) {
@@ -70,6 +70,7 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             "SELECT RAISE(ABORT, 'audit_log is append-only'); END"
         );
         createRemindersTable(db);
+        createAutomationV4Tables(db);
     }
 
     private void createRemindersTable(SQLiteDatabase db) {
@@ -83,6 +84,36 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         );
     }
 
+    private void createAutomationV4Tables(SQLiteDatabase db) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS payments (" +
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+            "amount REAL NOT NULL, " +
+            "sender TEXT, " +
+            "app_pkg TEXT, " +
+            "raw_summary TEXT, " +
+            "created_at_ms INTEGER NOT NULL)"
+        );
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS web_watches (" +
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+            "label TEXT NOT NULL, " +
+            "url TEXT NOT NULL, " +
+            "target_price REAL DEFAULT 0, " +
+            "keyword TEXT, " +
+            "last_price REAL DEFAULT -1, " +
+            "last_checked_ms INTEGER DEFAULT 0, " +
+            "active INTEGER DEFAULT 1)"
+        );
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS workflows (" +
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+            "name TEXT NOT NULL, " +
+            "action_json TEXT NOT NULL, " +
+            "created_at_ms INTEGER NOT NULL)"
+        );
+    }
+
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createRemindersTable(db);
@@ -91,6 +122,7 @@ public class UltronDbHelper extends SQLiteOpenHelper {
                 db.execSQL("ALTER TABLE memories ADD COLUMN embedding TEXT");
             } catch (Exception ignored) {}
         }
+        if (oldV < 4) createAutomationV4Tables(db);
     }
 
     /** 128-dim word + character-trigram SHA-256 feature-hashing embedding (handles bike/biking, code/coding). */
@@ -549,6 +581,129 @@ public class UltronDbHelper extends SQLiteOpenHelper {
                     .put("approved_by", c.getString(4))
                     .put("status", c.getString(5))
                     .put("created_at", c.getDouble(6)));
+            }
+        } catch (Exception ignored) {
+        } finally { c.close(); }
+        return arr;
+    }
+
+    // ---- v6.3.0 UPI Payment Soundbox ----
+    public long addPayment(double amount, String sender, String appPkg, String rawSummary) {
+        ContentValues cv = new ContentValues();
+        cv.put("amount", amount);
+        cv.put("sender", SafetyGate.redactSecrets(sender == null ? "sender" : sender));
+        cv.put("app_pkg", appPkg == null ? "" : appPkg);
+        cv.put("raw_summary", SafetyGate.redactSecrets(rawSummary == null ? "" : rawSummary));
+        cv.put("created_at_ms", System.currentTimeMillis());
+        return getWritableDatabase().insert("payments", null, cv);
+    }
+
+    public JSONObject listPaymentsSummaryJson(int limit) {
+        JSONArray items = new JSONArray();
+        double todayTotal = 0.0;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        long startOfDay = cal.getTimeInMillis();
+
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, amount, sender, app_pkg, created_at_ms FROM payments ORDER BY id DESC LIMIT ?",
+            new String[]{String.valueOf(limit)}
+        );
+        try {
+            while (c.moveToNext()) {
+                double amt = c.getDouble(1);
+                long ts = c.getLong(4);
+                if (ts >= startOfDay) todayTotal += amt;
+                items.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("amount", amt)
+                    .put("sender", c.getString(2))
+                    .put("app_pkg", c.getString(3))
+                    .put("created_at_ms", ts));
+            }
+        } catch (Exception ignored) {
+        } finally { c.close(); }
+
+        try {
+            return new JSONObject().put("today_total", Math.round(todayTotal * 100.0) / 100.0).put("items", items);
+        } catch (Exception e) { return new JSONObject(); }
+    }
+
+    // ---- v6.3.0 No-API Price & Web Watch ----
+    public long addWebWatch(String label, String url, double targetPrice, String keyword) {
+        ContentValues cv = new ContentValues();
+        cv.put("label", SafetyGate.redactSecrets(label == null ? "Watch" : label.trim()));
+        cv.put("url", url == null ? "" : url.trim());
+        cv.put("target_price", targetPrice);
+        cv.put("keyword", keyword == null ? "" : keyword.trim());
+        cv.put("last_price", -1.0);
+        cv.put("last_checked_ms", 0L);
+        cv.put("active", 1);
+        return getWritableDatabase().insert("web_watches", null, cv);
+    }
+
+    public boolean deleteWebWatch(long id) {
+        return getWritableDatabase().delete("web_watches", "id=?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    public void updateWebWatchCheck(long id, double lastPrice) {
+        ContentValues cv = new ContentValues();
+        cv.put("last_price", lastPrice);
+        cv.put("last_checked_ms", System.currentTimeMillis());
+        getWritableDatabase().update("web_watches", cv, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    public JSONArray listWebWatchesJson() {
+        JSONArray arr = new JSONArray();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, label, url, target_price, keyword, last_price, last_checked_ms, active FROM web_watches ORDER BY id DESC LIMIT 30",
+            null
+        );
+        try {
+            while (c.moveToNext()) {
+                arr.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("label", c.getString(1))
+                    .put("url", c.getString(2))
+                    .put("target_price", c.getDouble(3))
+                    .put("keyword", c.getString(4))
+                    .put("last_price", c.getDouble(5))
+                    .put("last_checked_ms", c.getLong(6))
+                    .put("active", c.getInt(7) == 1));
+            }
+        } catch (Exception ignored) {
+        } finally { c.close(); }
+        return arr;
+    }
+
+    // ---- v6.3.0 Deterministic 1-Tap Workflows ----
+    public long addWorkflow(String name, String actionJson) {
+        ContentValues cv = new ContentValues();
+        cv.put("name", SafetyGate.redactSecrets(name == null ? "Workflow" : name.trim()));
+        cv.put("action_json", actionJson == null ? "{}" : actionJson);
+        cv.put("created_at_ms", System.currentTimeMillis());
+        return getWritableDatabase().insert("workflows", null, cv);
+    }
+
+    public boolean deleteWorkflow(long id) {
+        return getWritableDatabase().delete("workflows", "id=?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    public JSONArray listWorkflowsJson() {
+        JSONArray arr = new JSONArray();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, name, action_json, created_at_ms FROM workflows ORDER BY id DESC LIMIT 25", null
+        );
+        try {
+            while (c.moveToNext()) {
+                arr.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("name", c.getString(1))
+                    .put("action_json", c.getString(2))
+                    .put("created_at_ms", c.getLong(3)));
             }
         } catch (Exception ignored) {
         } finally { c.close(); }
