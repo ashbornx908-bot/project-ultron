@@ -1,0 +1,36 @@
+# Secrets (SEC-02: never commit API keys or tokens)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Runtime data & databases
+memory/*.db
+memory/*.db-journal
+memory/*.db-wal
+memory/*.db-shm
+memory/backups/
+logs/
+*.log
+*.mp3
+*.wav
+/tmp/eye.jpg
+workspace/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

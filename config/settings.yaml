@@ -1,0 +1,95 @@
+app:
+  name: "Project Ultron"
+  version: "1.0.0"
+  edition: "2026 Blueprint (0-100%)"
+  operator_name: "Boss"
+  max_concurrency: 4
+  llm_concurrency: 2
+
+routing:
+  default_provider: "auto"
+  fast_model: "gemini-2.5-flash"
+  reasoning_model: "gemini-2.5-pro"
+  ollama_model: "qwen2.5:3b"
+  intent_cache_size: 128
+  request_timeout_seconds: 45.0
+  max_retries: 3
+  daily_token_budget: 250000
+
+planner:
+  max_steps: 6
+  enable_critic_pass: true
+  json_retry_on_error: true
+
+memory:
+  db_path: "memory/ultron.db"
+  backup_dir: "memory/backups"
+  short_term_max_turns: 18
+  rag_top_k: 5
+  nightly_compression_enabled: true
+
+voice:
+  tts_engine: "edge-tts"
+  tts_voice: "en-GB-RyanNeural"
+  target_latency_ms: 1800
+  vad_trailing_silence_ms: 700
+  barge_in_debounce_ms: 220
+  ffmpeg_filter: "asetrate=24000*0.92,aresample=24000,equalizer=f=120:width_type=h:width=80:g=4,aecho=0.8:0.5:18:0.15"
+
+vision:
+  max_width_px: 1024
+  jpeg_quality: 85
+  require_explicit_consent: true
+  video_sample_fps: 1
+
+safety:
+  enforce_allowlist: true
+  require_human_approval_tier3: true
+  wrap_external_data_xml: true
+  disable_tier3_during_research: true
+  sandbox_timeout_seconds: 10
+  workspace_dir: "workspace"
+
+swarm:
+  worker_timeout_seconds: 30.0
+  workers:
+    - "SENTRY-RESEARCH"
+    - "SENTRY-CODE"
+    - "SENTRY-SEC"
+    - "SENTRY-WATCH"
+
+plugins:
+  safe_math:
+    enabled: true
+  web_search:
+    enabled: true
+  memory_recall:
+    enabled: true
+  memory_store:
+    enabled: true
+  system_status:
+    enabled: true
+  workspace_file:
+    enabled: true
+  code_sandbox:
+    enabled: true
+  android_action:
+    enabled: true
+  smart_home:
+    enabled: true
+  vision_inspect:
+    enabled: true
+
+robotics:
+  enabled: false
+  mqtt_topic_prefix: "ultron"
+  pan_min_deg: 20
+  pan_max_deg: 160
+  tilt_min_deg: 30
+  tilt_max_deg: 150
+  neutral_pan_deg: 90
+  neutral_tilt_deg: 90
+
+server:
+  host: "127.0.0.1"
+  port: 8765

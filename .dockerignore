@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+memory/*.db
+memory/backups/
+workspace/
+__pycache__/
+*.pyc
+.venv/
+tests/__pycache__/

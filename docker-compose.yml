@@ -1,0 +1,20 @@
+services:
+  ultron:
+    build: .
+    container_name: project-ultron
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./memory:/app/memory
+      - ./workspace:/app/workspace
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
