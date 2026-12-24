@@ -163,6 +163,17 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         return getWritableDatabase().delete("memories", "id=?", new String[]{String.valueOf(id)}) > 0;
     }
 
+    public boolean updateMemory(long id, String newContent) {
+        if (SafetyGate.containsSecret(newContent)) {
+            throw new IllegalArgumentException("Blocked: refusing to store API key or secret in memory.");
+        }
+        String clean = SafetyGate.redactSecrets(newContent.trim());
+        ContentValues cv = new ContentValues();
+        cv.put("content", clean);
+        cv.put("embedding", encodeVec(computeEmbedding(clean)));
+        return getWritableDatabase().update("memories", cv, "id=?", new String[]{String.valueOf(id)}) > 0;
+    }
+
     public void rememberFact(String subject, String relation, String obj) {
         if (SafetyGate.containsSecret(obj)) {
             throw new IllegalArgumentException("Blocked: refusing to store secret in facts.");
@@ -253,6 +264,15 @@ public class UltronDbHelper extends SQLiteOpenHelper {
 
     public boolean deleteReminder(long id) {
         return getWritableDatabase().delete("reminders", "id=?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    public boolean updateReminder(long id, String newText) {
+        if (SafetyGate.containsSecret(newText)) {
+            throw new IllegalArgumentException("Refusing to store secret in reminder.");
+        }
+        ContentValues cv = new ContentValues();
+        cv.put("text", SafetyGate.redactSecrets(newText.trim()));
+        return getWritableDatabase().update("reminders", cv, "id=?", new String[]{String.valueOf(id)}) > 0;
     }
 
     public JSONArray popDueReminders() {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v3.0.0</title>
+<title>Project Ultron v4.0.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -13,6 +13,7 @@
     --red: #ef4444;
     --red-bright: #f87171;
     --emerald: #10b981;
+    --amber: #f59e0b;
     --text: #f1f5f9;
     --muted: #94a3b8;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -26,105 +27,102 @@
   .app { display: flex; flex-direction: column; height: 100%; width: 100%; }
   header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 11px 13px; border-bottom: 1px solid var(--border-dim);
+    padding: 10px 12px; border-bottom: 1px solid var(--border-dim);
     background: rgba(5, 8, 17, 0.94); flex-shrink: 0;
   }
   .brand { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; letter-spacing: 2px; }
   .brand span { color: var(--red); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); }
   .header-right { display: flex; align-items: center; gap: 7px; }
-  .mode-pill {
-    font-size: 9px; letter-spacing: 0.9px; padding: 3px 7px; border-radius: 999px;
-    border: 1px solid rgba(16, 185, 129, 0.45); color: var(--emerald);
-  }
-  .kill-btn {
-    background: rgba(185, 28, 28, 0.35); color: #fecaca; border: 1px solid var(--red);
-    border-radius: 6px; padding: 6px 9px; font-family: var(--mono);
-    font-size: 10px; font-weight: 700; letter-spacing: 1px;
-  }
-  .kill-btn.reset { background: rgba(6, 78, 59, 0.45); border-color: var(--emerald); color: #a7f3d0; }
+  .mode-pill { font-size: 9px; letter-spacing: 0.9px; padding: 3px 7px; border-radius: 999px; border: 1px solid rgba(16,185,129,0.45); color: var(--emerald); }
+  .kill-btn { background: rgba(185,28,28,0.35); color: #fecaca; border: 1px solid var(--red); border-radius: 6px; padding: 5px 9px; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+  .kill-btn.reset { background: rgba(6,78,59,0.45); border-color: var(--emerald); color: #a7f3d0; }
 
-  .screen { flex: 1; display: none; flex-direction: column; overflow: hidden; padding: 9px 11px 8px; gap: 8px; }
+  .toast {
+    position: fixed; bottom: 58px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.96); border: 1px solid var(--red); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; font-size: 11px; z-index: 900;
+    display: none; max-width: 92%; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+  }
+  .toast.show { display: block; }
+
+  .screen { flex: 1; display: none; flex-direction: column; overflow: hidden; padding: 8px 10px 6px; gap: 7px; }
   .screen.active { display: flex; }
 
   .orb-header {
-    display: flex; align-items: center; gap: 11px; padding: 8px 11px;
+    display: flex; align-items: center; gap: 10px; padding: 7px 10px;
     border: 1px solid var(--border); border-radius: 12px;
-    background: linear-gradient(135deg, rgba(24, 9, 14, 0.88), rgba(7, 11, 22, 0.92)); flex-shrink: 0;
+    background: linear-gradient(135deg, rgba(24,9,14,0.88), rgba(7,11,22,0.92)); flex-shrink: 0;
   }
-  #orbCanvas { width: 82px; height: 82px; flex-shrink: 0; }
+  #orbCanvas { width: 76px; height: 76px; flex-shrink: 0; }
   .orb-info { flex: 1; min-width: 0; }
   .state-label { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: var(--red-bright); }
-  .state-sub { font-size: 10px; color: var(--muted); margin-top: 3px; letter-spacing: 0.5px; }
-  .orb-actions { margin-top: 7px; display: flex; gap: 6px; }
-  .mini-btn {
-    background: rgba(30, 41, 59, 0.8); color: var(--text); border: 1px solid rgba(71, 85, 105, 0.7);
-    border-radius: 6px; padding: 5px 10px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.9px;
-  }
-  .mini-btn.mic { border-color: var(--red); color: #fecaca; background: rgba(127, 29, 29, 0.38); }
+  .state-sub { font-size: 9px; color: var(--muted); margin-top: 2px; letter-spacing: 0.4px; }
+  .orb-actions { margin-top: 6px; display: flex; gap: 6px; }
+  .mini-btn { background: rgba(30,41,59,0.85); color: var(--text); border: 1px solid rgba(71,85,105,0.75); border-radius: 6px; padding: 5px 9px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.7px; }
+  .mini-btn.mic { border-color: var(--red); color: #fecaca; background: rgba(127,29,29,0.38); }
+  .mini-btn.active { border-color: var(--red); color: #fecaca; background: rgba(127,29,29,0.38); }
 
   .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 4px; }
-  .msg {
-    padding: 9px 11px; border-radius: 10px; font-size: 12px; line-height: 1.46;
-    white-space: pre-wrap; word-break: break-word; max-width: 92%;
-  }
-  .msg.user { align-self: flex-end; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(100, 116, 139, 0.45); }
-  .msg.bot { align-self: flex-start; background: rgba(127, 29, 29, 0.18); border: 1px solid rgba(239, 68, 68, 0.32); }
-  .msg .tag { display: block; font-size: 9px; color: var(--red-bright); letter-spacing: 1.1px; margin-bottom: 3px; }
+  .msg { padding: 9px 11px; border-radius: 10px; font-size: 12px; line-height: 1.46; white-space: pre-wrap; word-break: break-word; max-width: 92%; }
+  .msg.user { align-self: flex-end; background: rgba(30,41,59,0.9); border: 1px solid rgba(100,116,139,0.45); }
+  .msg.bot { align-self: flex-start; background: rgba(127,29,29,0.18); border: 1px solid rgba(239,68,68,0.32); }
+  .msg .tag { display: block; font-size: 9px; color: var(--red-bright); letter-spacing: 1px; margin-bottom: 3px; }
 
   .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; flex-shrink: 0; }
-  .chip {
-    white-space: nowrap; font-size: 10px; padding: 5px 9px; border-radius: 999px;
-    border: 1px solid var(--border-dim); background: rgba(15, 23, 42, 0.85); color: var(--muted); font-family: var(--mono);
+  .chip { white-space: nowrap; font-size: 10px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--border-dim); background: rgba(15,23,42,0.85); color: var(--muted); font-family: var(--mono); }
+  .composer { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+  .composer input, textarea, select {
+    background: #02050c; color: var(--text); border: 1px solid rgba(71,85,105,0.8);
+    border-radius: 7px; padding: 9px 10px; font-family: var(--mono); font-size: 12px; outline: none;
   }
-  .composer { display: flex; gap: 7px; align-items: center; flex-shrink: 0; }
-  .composer input {
-    flex: 1; background: #02050c; color: var(--text); border: 1px solid rgba(71, 85, 105, 0.8);
-    border-radius: 8px; padding: 10px 11px; font-family: var(--mono); font-size: 12px; outline: none;
-  }
-  .composer input:focus { border-color: var(--red); }
-  .send-btn {
-    background: var(--red); color: #fff; border: none; border-radius: 8px;
-    padding: 10px 13px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.9px;
-  }
+  .composer input { flex: 1; min-width: 0; }
+  .composer input:focus, textarea:focus { border-color: var(--red); }
+  textarea { width: 100%; resize: vertical; line-height: 1.42; }
+  .send-btn { background: var(--red); color: #fff; border: none; border-radius: 7px; padding: 9px 12px; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.8px; flex-shrink: 0; }
 
-  .section-title { font-size: 10px; letter-spacing: 1.5px; color: var(--red-bright); font-weight: 700; padding: 4px 2px 2px; }
+  .section-title { font-size: 10px; letter-spacing: 1.4px; color: var(--red-bright); font-weight: 700; padding: 4px 2px 2px; }
   .scroll-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
-  .card { border: 1px solid var(--border-dim); background: var(--card); border-radius: 9px; padding: 10px 11px; font-size: 11px; line-height: 1.45; }
-  .card .head { display: flex; justify-content: space-between; align-items: center; color: var(--red-bright); font-weight: 700; font-size: 10px; margin-bottom: 4px; }
+  .card { border: 1px solid var(--border-dim); background: var(--card); border-radius: 9px; padding: 9px 10px; font-size: 11px; line-height: 1.44; }
+  .card .head { display: flex; justify-content: space-between; align-items: center; color: var(--red-bright); font-weight: 700; font-size: 10px; margin-bottom: 4px; gap: 6px; }
+  .act-row { display: flex; gap: 4px; }
   .del-btn { background: transparent; color: var(--muted); border: 1px solid var(--border-dim); border-radius: 4px; padding: 2px 6px; font-size: 9px; font-family: var(--mono); }
 
+  .subtabs { display: flex; gap: 5px; flex-shrink: 0; }
+  .subtab { flex: 1; background: rgba(15,23,42,0.75); color: var(--muted); border: 1px solid var(--border-dim); border-radius: 7px; padding: 7px 4px; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }
+  .subtab.active { color: #fecaca; border-color: var(--red); background: rgba(127,29,29,0.34); }
+  .studio-pane { display: none; flex: 1; flex-direction: column; gap: 8px; overflow-y: auto; padding-bottom: 8px; }
+  .studio-pane.active { display: flex; }
+
   .tile-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .tile {
-    background: rgba(15, 23, 42, 0.86); border: 1px solid var(--border-dim); border-radius: 8px;
-    padding: 10px 4px; text-align: center; color: var(--text); font-family: var(--mono); font-size: 10px; font-weight: 700;
-  }
-  .tile:active, .tile.on { border-color: var(--red); background: rgba(127, 29, 29, 0.38); color: #fecaca; }
+  .tile { background: rgba(15,23,42,0.86); border: 1px solid var(--border-dim); border-radius: 8px; padding: 9px 4px; text-align: center; color: var(--text); font-family: var(--mono); font-size: 10px; font-weight: 700; }
+  .tile:active, .tile.on { border-color: var(--red); background: rgba(127,29,29,0.38); color: #fecaca; }
 
-  .app-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 150px; overflow-y: auto; margin-top: 6px; }
-  .app-btn {
-    background: rgba(2, 6, 18, 0.9); border: 1px solid var(--border-dim); border-radius: 6px;
-    padding: 7px 8px; color: var(--text); font-family: var(--mono); font-size: 10px; text-align: left;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
+  .app-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 145px; overflow-y: auto; margin-top: 6px; }
+  .app-btn { background: rgba(2,6,18,0.9); border: 1px solid var(--border-dim); border-radius: 6px; padding: 7px 8px; color: var(--text); font-family: var(--mono); font-size: 10px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
-  .field label { font-size: 9px; color: var(--muted); letter-spacing: 0.9px; }
-  .field input, .field select {
-    background: #02050c; color: var(--text); border: 1px solid rgba(71, 85, 105, 0.75);
-    border-radius: 7px; padding: 9px 10px; font-family: var(--mono); font-size: 12px;
-  }
-  .toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0 9px; font-size: 11px; }
-  .primary-btn {
-    width: 100%; background: var(--red); color: #fff; border: none; border-radius: 8px;
-    padding: 10px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 1.3px; margin-bottom: 7px;
-  }
-  .secondary-btn {
-    width: 100%; background: rgba(30, 41, 59, 0.8); color: var(--text);
-    border: 1px solid var(--border-dim); border-radius: 8px; padding: 9px; font-family: var(--mono); font-size: 10px; margin-bottom: 6px;
-  }
-  .btn-row { display: flex; gap: 7px; }
-  .approval-row { display: flex; gap: 8px; margin-top: 7px; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .field label { font-size: 9px; color: var(--muted); letter-spacing: 0.8px; }
+  .slider-row { display: flex; align-items: center; gap: 8px; font-size: 10px; color: var(--muted); margin-bottom: 6px; }
+  .slider-row label { width: 76px; }
+  .slider-row input[type=range] { flex: 1; accent-color: var(--red); }
+
+  #photoCanvas { width: 100%; max-height: 250px; object-fit: contain; background: #02040a; border: 1px solid var(--border-dim); border-radius: 8px; }
+
+  .score-big { font-size: 28px; font-weight: 700; color: var(--emerald); }
+  .score-bar { height: 6px; background: rgba(30,41,59,0.9); border-radius: 999px; overflow: hidden; margin-top: 3px; margin-bottom: 6px; }
+  .score-fill { height: 100%; background: var(--red); }
+
+  .clip-row { border: 1px solid var(--border-dim); background: rgba(2,6,18,0.85); border-radius: 8px; padding: 8px; font-size: 10px; margin-top: 6px; }
+  .clip-scores { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 6px 0; }
+  .clip-scores label { display: flex; flex-direction: column; font-size: 8px; color: var(--muted); gap: 2px; }
+  .clip-scores input { width: 100%; padding: 4px; font-size: 11px; text-align: center; background: #050811; color: var(--text); border: 1px solid var(--border-dim); border-radius: 4px; }
+
+  .toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0 8px; font-size: 11px; }
+  .primary-btn { width: 100%; background: var(--red); color: #fff; border: none; border-radius: 8px; padding: 10px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 1.2px; margin-bottom: 6px; }
+  .secondary-btn { width: 100%; background: rgba(30,41,59,0.85); color: var(--text); border: 1px solid var(--border-dim); border-radius: 8px; padding: 8px; font-family: var(--mono); font-size: 10px; margin-bottom: 6px; }
+  .btn-row { display: flex; gap: 6px; }
+  .approval-row { display: flex; gap: 8px; margin-top: 6px; }
   .btn-ok { flex: 1; background: rgba(16,185,129,0.25); border: 1px solid var(--emerald); color: #a7f3d0; padding: 6px; border-radius: 6px; font-family: var(--mono); font-size: 10px; }
   .btn-deny { flex: 1; background: rgba(239,68,68,0.22); border: 1px solid var(--red); color: #fecaca; padding: 6px; border-radius: 6px; font-family: var(--mono); font-size: 10px; }
 
@@ -135,29 +133,23 @@
   }
   #lockOverlay.open { display: flex; }
   #lockOverlay h2 { font-size: 15px; letter-spacing: 3px; color: var(--red-bright); }
-  #lockOverlay p { font-size: 11px; color: var(--muted); text-align: center; }
-  #lockOverlay input {
-    width: 220px; text-align: center; letter-spacing: 6px; font-size: 18px;
-    background: #02050c; color: var(--text); border: 1px solid var(--red); border-radius: 8px; padding: 10px; font-family: var(--mono);
-  }
-  .lock-err { color: #fca5a5; font-size: 11px; min-height: 15px; }
+  #lockOverlay input { width: 220px; text-align: center; letter-spacing: 6px; font-size: 18px; background: #02050c; color: var(--text); border: 1px solid var(--red); border-radius: 8px; padding: 10px; font-family: var(--mono); }
 
-  nav { display: flex; border-top: 1px solid var(--border-dim); background: rgba(4, 7, 15, 0.96); flex-shrink: 0; }
-  nav button {
-    flex: 1; background: transparent; border: none; border-top: 2px solid transparent;
-    color: var(--muted); padding: 11px 2px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.9px;
-  }
-  nav button.active { color: var(--red-bright); border-top-color: var(--red); background: rgba(127, 29, 29, 0.14); }
+  nav { display: flex; border-top: 1px solid var(--border-dim); background: rgba(4,7,15,0.96); flex-shrink: 0; }
+  nav button { flex: 1; background: transparent; border: none; border-top: 2px solid transparent; color: var(--muted); padding: 10px 2px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.9px; }
+  nav button.active { color: var(--red-bright); border-top-color: var(--red); background: rgba(127,29,29,0.14); }
 </style>
 </head>
 <body>
 
+<div id="toast" class="toast"></div>
+
 <div id="lockOverlay">
   <div class="dot" style="width:14px;height:14px;"></div>
   <h2>ULTRON LOCKED</h2>
-  <p>Enter your PIN or use device biometric / screen lock.</p>
+  <p style="font-size:11px;color:#94a3b8;text-align:center;">Enter PIN or use device biometric / screen lock.</p>
   <input id="unlockPinInput" type="password" inputmode="numeric" placeholder="••••">
-  <div class="lock-err" id="lockErr"></div>
+  <div id="lockErr" style="color:#fca5a5;font-size:11px;min-height:15px;"></div>
   <button class="primary-btn" style="width:220px;" onclick="attemptPinUnlock()">UNLOCK</button>
   <button class="secondary-btn" style="width:220px;" onclick="attemptBioUnlock()">BIOMETRIC / SCREEN LOCK</button>
 </div>
@@ -166,18 +158,18 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v3.0 AI</span>
+      <span class="mode-pill" id="modePill">v4.0 STUDIO</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
 
-  <!-- CHAT -->
+  <!-- 1. CHAT -->
   <section id="scr-chat" class="screen active">
     <div class="orb-header">
-      <canvas id="orbCanvas" width="164" height="164"></canvas>
+      <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">AGENT TOOLS · FULL-RES VLM · BG ALARMS</div>
+        <div class="state-sub" id="stateSub">AGENT · EDIT · CLIP · YOUTUBE GROWTH</div>
         <div class="orb-actions">
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
           <button class="mini-btn" onclick="silenceVoice()">STOP TTS</button>
@@ -185,24 +177,21 @@
         </div>
       </div>
     </div>
-
     <div class="messages" id="messages"></div>
-
     <div class="chips">
       <button class="chip" onclick="quickCmd('battery')">battery</button>
       <button class="chip" onclick="quickCmd('flashlight on')">torch on</button>
-      <button class="chip" onclick="quickCmd('remind me in 2 min check Ultron')">bg reminder</button>
-      <button class="chip" onclick="quickCmd('search quantum computing')">search</button>
+      <button class="chip" onclick="goStudio('video')">clip video</button>
+      <button class="chip" onclick="goStudio('growth')">yt trends</button>
       <button class="chip" onclick="quickCmd('help')">help</button>
     </div>
-
     <div class="composer">
       <input id="chatInput" type="text" placeholder="Ask anything or tap MIC..." autocomplete="off">
       <button class="send-btn" onclick="sendChat()">SEND</button>
     </div>
   </section>
 
-  <!-- AUTOMATE -->
+  <!-- 2. AUTO -->
   <section id="scr-auto" class="screen">
     <div class="scroll-list">
       <div class="section-title">QUICK DEVICE CONTROLS</div>
@@ -218,11 +207,11 @@
       </div>
       <div class="card" id="statusCard">Tap BATTERY to load live device telemetry.</div>
 
-      <div class="section-title">BACKGROUND OS REMINDERS (ALARMMANAGER)</div>
+      <div class="section-title">BACKGROUND OS REMINDERS (INLINE EDITABLE)</div>
       <div class="card">
         <div class="composer">
           <input id="remText" type="text" placeholder="Notify me to...">
-          <input id="remMins" type="number" min="1" value="5" style="width:62px;flex:none;">
+          <input id="remMins" type="number" min="1" value="5" style="width:58px;flex:none;">
           <button class="send-btn" onclick="addRem()">+MIN</button>
         </div>
         <div id="remList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>
@@ -239,137 +228,256 @@
 
       <div class="section-title">TIER 3 APPROVALS &amp; WEBHOOKS</div>
       <div class="card">
-        <div class="head"><span>MACRODROID / SMART HOME</span><span>APPROVAL GATE</span></div>
         <div class="composer" style="margin-bottom:6px;">
-          <input id="mdAction" type="text" placeholder="MacroDroid action (e.g. bedtime)">
+          <input id="mdAction" type="text" placeholder="MacroDroid action">
           <button class="mini-btn" onclick="queueApproval('macrodroid', document.getElementById('mdAction').value, '', '')">RUN</button>
         </div>
         <div class="composer">
-          <input id="haEntity" type="text" placeholder="HA entity (e.g. light.desk)">
+          <input id="haEntity" type="text" placeholder="HA entity (light.desk)">
           <button class="mini-btn" onclick="queueApproval('ha', 'light', 'toggle', document.getElementById('haEntity').value)">TOGGLE</button>
         </div>
-        <div id="approvalBox" style="margin-top:8px;"></div>
+        <div id="approvalBox" style="margin-top:6px;"></div>
       </div>
     </div>
   </section>
 
-  <!-- MEMORY (VECTOR RAG) -->
+  <!-- 3. STUDIO (DOCS + PHOTO + VIDEO + GROWTH) -->
+  <section id="scr-studio" class="screen">
+    <div class="subtabs">
+      <button class="subtab active" data-st="docs" onclick="switchStudio('docs', this)">DOCS</button>
+      <button class="subtab" data-st="photo" onclick="switchStudio('photo', this)">PHOTO</button>
+      <button class="subtab" data-st="video" onclick="switchStudio('video', this)">VIDEO</button>
+      <button class="subtab" data-st="growth" onclick="switchStudio('growth', this)">GROWTH</button>
+    </div>
+
+    <!-- 3A. DOCS / CODE EDITOR -->
+    <div id="st-docs" class="studio-pane active">
+      <div class="card">
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="secondary-btn" onclick="openDoc()">OPEN FILE</button>
+          <button class="secondary-btn" onclick="saveDoc()">SAVE AS</button>
+        </div>
+        <div class="field">
+          <label>FILENAME</label>
+          <input id="docName" type="text" value="ultron_script.md">
+        </div>
+        <textarea id="docBody" rows="10" placeholder="Write or open .txt / .md / .py / .json / scripts..." oninput="updateDocStats()"></textarea>
+        <div id="docStats" style="font-size:9px;color:#94a3b8;margin:5px 0;">0 words · 0 chars · 1 line</div>
+        <div class="chips" style="margin-bottom:6px;">
+          <button class="chip" onclick="docTransform('trim')">Trim</button>
+          <button class="chip" onclick="docTransform('json')">Format JSON</button>
+          <button class="chip" onclick="docTransform('upper')">UPPER</button>
+          <button class="chip" onclick="docTransform('title')">Title Case</button>
+        </div>
+        <div class="composer">
+          <input id="docAiPrompt" type="text" placeholder="AI edit instruction (e.g. polish hook)">
+          <button class="send-btn" onclick="runDocAi()">AI EDIT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3B. PHOTO EDITOR -->
+    <div id="st-photo" class="studio-pane">
+      <div class="card">
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button class="secondary-btn" onclick="pickPhoto()">LOAD PHOTO</button>
+          <button class="secondary-btn" onclick="exportPhoto()">SAVE JPEG</button>
+        </div>
+        <canvas id="photoCanvas" width="720" height="480"></canvas>
+        <div class="btn-row" style="margin-top:7px;">
+          <button class="mini-btn" style="flex:1;" onclick="pState.rot=(pState.rot+90)%360;renderPhoto()">ROT 90°</button>
+          <button class="mini-btn" style="flex:1;" onclick="pState.flipH*=-1;renderPhoto()">FLIP H</button>
+          <button class="mini-btn" style="flex:1;" onclick="resetPhoto()">RESET</button>
+        </div>
+        <div class="chips" style="margin:7px 0;">
+          <button class="chip" onclick="setCrop('orig')">Orig</button>
+          <button class="chip" onclick="setCrop('1:1')">1:1</button>
+          <button class="chip" onclick="setCrop('9:16')">9:16 Short</button>
+          <button class="chip" onclick="setCrop('16:9')">16:9 YT</button>
+        </div>
+        <div class="chips" style="margin-bottom:7px;">
+          <button class="chip" onclick="setPreset('none')">Normal</button>
+          <button class="chip" onclick="setPreset('cinema')">Cinema</button>
+          <button class="chip" onclick="setPreset('bw')">B&amp;W</button>
+          <button class="chip" onclick="setPreset('crimson')">Ultron Red</button>
+        </div>
+        <div class="slider-row"><label>Bright</label><input id="pBright" type="range" min="40" max="180" value="100" oninput="renderPhoto()"></div>
+        <div class="slider-row"><label>Contrast</label><input id="pContrast" type="range" min="40" max="200" value="100" oninput="renderPhoto()"></div>
+        <div class="slider-row"><label>Saturate</label><input id="pSat" type="range" min="0" max="220" value="100" oninput="renderPhoto()"></div>
+        <div class="composer">
+          <input id="pText" type="text" placeholder="Overlay text / thumbnail caption" oninput="renderPhoto()">
+          <select id="pPos" onchange="renderPhoto()" style="width:90px;">
+            <option value="bottom">Bottom</option>
+            <option value="center">Center</option>
+            <option value="top">Top</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3C. VIDEO CLIPPER & RANKING -->
+    <div id="st-video" class="studio-pane">
+      <div class="card">
+        <div class="head"><span>LOSSLESS MP4 CLIPPER</span><span>OFFLINE</span></div>
+        <button class="primary-btn" onclick="pickVideoFile()">UPLOAD / PICK VIDEO (.MP4)</button>
+        <div id="videoMeta" style="font-size:10px;color:#94a3b8;margin-bottom:8px;">No video selected yet.</div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="flex:1;margin:0;"><label>START (SEC)</label><input id="clipStart" type="number" step="0.5" min="0" value="0"></div>
+          <div class="field" style="flex:1;margin:0;"><label>END (SEC)</label><input id="clipEnd" type="number" step="0.5" min="1" value="30"></div>
+        </div>
+        <div class="btn-row">
+          <button class="secondary-btn" onclick="exportClip(false)">EXPORT .MP4 CLIP</button>
+          <button class="secondary-btn" onclick="exportClip(true)">EXTRACT .M4A AUDIO</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="head"><span>CLIP RANKING &amp; SHORTS SPLITTER</span><button class="del-btn" onclick="rankClipsNow()">SORT</button></div>
+        <div class="composer">
+          <select id="chunkSec" style="flex:1;">
+            <option value="15">15s Quick Clips</option>
+            <option value="30" selected>30s Shorts Clips</option>
+            <option value="60">60s Reels Clips</option>
+          </select>
+          <button class="mini-btn" onclick="resplitClips()">SPLIT</button>
+        </div>
+        <div id="clipList"></div>
+      </div>
+    </div>
+
+    <!-- 3D. TRENDING TOPICS & YOUTUBE ALGORITHM -->
+    <div id="scr-growth-inner" style="display:none;"></div>
+    <div id="st-growth" class="studio-pane">
+      <div class="card">
+        <div class="head"><span>LIVE TRENDING TOPICS</span><span>GOOGLE TRENDS RSS</span></div>
+        <div class="composer" style="margin-bottom:6px;">
+          <select id="trendGeo" style="width:92px;">
+            <option value="IN" selected>IN (India)</option>
+            <option value="US">US</option>
+            <option value="GB">GB</option>
+            <option value="AU">AU</option>
+            <option value="CA">CA</option>
+          </select>
+          <button class="send-btn" style="flex:1;" onclick="loadTrends()">FETCH LIVE TRENDS</button>
+        </div>
+        <div id="trendList" style="font-size:10px;color:#94a3b8;max-height:140px;overflow-y:auto;">Tap FETCH LIVE TRENDS to pull live daily topics.</div>
+      </div>
+
+      <div class="card">
+        <div class="head"><span>YOUTUBE ALGORITHM ANALYZER</span><span>0–100 SCORE</span></div>
+        <div class="field"><label>VIDEO TITLE</label><input id="ytTitle" type="text" placeholder="e.g. How I Built My Own AI App in 2026 (Free)"></div>
+        <div class="field"><label>DESCRIPTION</label><textarea id="ytDesc" rows="3" placeholder="First 2 lines hook + chapters (0:00) + #hashtags"></textarea></div>
+        <div class="field"><label>TAGS (COMMA-SEPARATED)</label><input id="ytTags" type="text" placeholder="ai app, android ai, project ultron, coding 2026"></div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <div class="field" style="flex:1;margin:0;"><label>DURATION (SEC)</label><input id="ytDur" type="number" min="1" value="45"></div>
+          <div class="field" style="flex:1;margin:0;"><label>FORMAT</label>
+            <select id="ytFmt"><option value="short">Shorts (&lt;=60s)</option><option value="long">Long-Form</option></select>
+          </div>
+        </div>
+        <div class="field"><label>NICHE</label><input id="ytNiche" type="text" placeholder="e.g. Tech / AI / Gaming / Motivation"></div>
+        <div class="btn-row">
+          <button class="primary-btn" onclick="scoreYouTube()">SCORE VIDEO</button>
+          <button class="secondary-btn" onclick="aiOptimizeYouTube()">AI OPTIMIZE</button>
+        </div>
+        <div id="ytScoreBox" style="margin-top:6px;"></div>
+        <div id="ytAiBox" style="margin-top:6px;white-space:pre-wrap;font-size:11px;line-height:1.45;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. RAG MEMORY -->
   <section id="scr-memory" class="screen">
-    <div class="section-title">SEMANTIC VECTOR MEMORY (SQLITE + COSINE RAG)</div>
+    <div class="section-title">SEMANTIC VECTOR MEMORY (INLINE EDITABLE)</div>
     <div class="composer">
       <input id="memInput" type="text" placeholder="Store a non-secret note...">
       <button class="send-btn" onclick="saveMemoryNote()">SAVE</button>
     </div>
     <div class="composer">
-      <input id="memSearch" type="text" placeholder="Semantic search memories..." oninput="searchMem()">
+      <input id="memSearch" type="text" placeholder="Semantic cosine search..." oninput="searchMem()">
       <button class="mini-btn" onclick="loadMemories()">ALL</button>
     </div>
     <div class="scroll-list" id="memoryList"></div>
   </section>
 
-  <!-- AUDIT -->
-  <section id="scr-audit" class="screen">
-    <div class="section-title">IMMUTABLE AUDIT LOG (APPEND-ONLY)</div>
-    <div class="scroll-list" id="auditList"></div>
-  </section>
-
-  <!-- CONFIG / VAULT -->
+  <!-- 5. CONFIG / VAULT / AUDIT -->
   <section id="scr-settings" class="screen">
     <div class="scroll-list">
       <div class="section-title">AI ENGINE &amp; VOICE</div>
       <div class="card">
-        <div class="field">
-          <label>GEMINI API KEY (PRIVATE ON DEVICE — ENABLES 14-TOOL AGENT &amp; HD OCR)</label>
-          <input id="cfgKey" type="password" placeholder="AIza... (optional)">
-        </div>
-        <div class="field">
-          <label>GEMINI MODEL</label>
+        <div class="field"><label>GEMINI API KEY (PRIVATE ON DEVICE)</label><input id="cfgKey" type="password" placeholder="AIza... (optional)"></div>
+        <div class="field"><label>MODEL</label>
           <select id="cfgModel">
             <option value="gemini-2.5-flash">gemini-2.5-flash (Fast + Vision + Tools)</option>
-            <option value="gemini-2.5-pro">gemini-2.5-pro (Deep Reasoning + Tools)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (Reasoning + Tools)</option>
           </select>
         </div>
-        <div class="field">
-          <label>MACRODROID WEBHOOK URL</label>
-          <input id="cfgMacro" type="text" placeholder="https://trigger.macrodroid.com/...">
-        </div>
-        <div class="field">
-          <label>HOME ASSISTANT URL</label>
-          <input id="cfgHaUrl" type="text" placeholder="http://192.168.1.50:8123">
-        </div>
-        <div class="field">
-          <label>HOME ASSISTANT TOKEN</label>
-          <input id="cfgHaToken" type="password" placeholder="Long-lived token (optional)">
-        </div>
-        <div class="field">
-          <label>OPTIONAL PC / TERMUX BACKEND URL</label>
-          <input id="cfgBackend" type="text" placeholder="http://192.168.1.50:8765">
-        </div>
-        <div class="toggle-row">
-          <span>Speak Replies (Clause-Streaming TTS)</span>
-          <input id="cfgVoice" type="checkbox" checked>
-        </div>
-        <div class="toggle-row">
-          <span>Hands-Free Loop (re-listen while app open)</span>
-          <input id="cfgHandsFree" type="checkbox">
-        </div>
+        <div class="field"><label>MACRODROID WEBHOOK URL</label><input id="cfgMacro" type="text" placeholder="https://trigger.macrodroid.com/..."></div>
+        <div class="field"><label>HOME ASSISTANT URL</label><input id="cfgHaUrl" type="text" placeholder="http://192.168.1.50:8123"></div>
+        <div class="field"><label>HOME ASSISTANT TOKEN</label><input id="cfgHaToken" type="password" placeholder="Long-lived token"></div>
+        <div class="field"><label>PC / TERMUX BACKEND URL</label><input id="cfgBackend" type="text" placeholder="http://192.168.1.50:8765"></div>
+        <div class="toggle-row"><span>Speak Replies (Clause-Streaming TTS)</span><input id="cfgVoice" type="checkbox" checked></div>
+        <div class="toggle-row"><span>Hands-Free Voice Loop</span><input id="cfgHandsFree" type="checkbox"></div>
         <button class="primary-btn" onclick="saveSettings()">SAVE SETTINGS</button>
         <button class="secondary-btn" onclick="clearKey()">REMOVE SAVED API KEYS</button>
       </div>
 
-      <div class="section-title">SECURITY LOCK (PIN / BIOMETRIC)</div>
+      <div class="section-title">SECURITY LOCK &amp; ENCRYPTED BACKUP</div>
       <div class="card">
-        <div class="field">
-          <label>SET IN-APP PIN (SALTED SHA-256)</label>
-          <input id="newPinInput" type="password" inputmode="numeric" placeholder="4+ digits">
-        </div>
+        <div class="field"><label>IN-APP PIN (SALTED SHA-256)</label><input id="newPinInput" type="password" inputmode="numeric" placeholder="4+ digits"></div>
         <div class="btn-row">
           <button class="secondary-btn" onclick="savePin()">ENABLE PIN</button>
           <button class="secondary-btn" onclick="disablePin()">REMOVE PIN</button>
         </div>
         <button class="secondary-btn" onclick="attemptBioUnlock()">TEST BIOMETRIC / SCREEN LOCK</button>
-      </div>
-
-      <div class="section-title">ENCRYPTED BACKUP (AES-256-GCM)</div>
-      <div class="card">
-        <div class="field">
-          <label>BACKUP PASSPHRASE (PBKDF2 100K ITERATIONS)</label>
-          <input id="bkPass" type="password" placeholder="Passphrase (4+ chars)">
-        </div>
+        <div class="field" style="margin-top:6px;"><label>BACKUP PASSPHRASE (AES-256-GCM)</label><input id="bkPass" type="password" placeholder="Passphrase (4+ chars)"></div>
         <div class="btn-row">
           <button class="secondary-btn" onclick="exportBackup()">EXPORT .UBK</button>
           <button class="secondary-btn" onclick="importBackup()">RESTORE .UBK</button>
         </div>
       </div>
+
+      <div class="section-title">IMMUTABLE AUDIT LOG (RECENT)</div>
+      <div class="card">
+        <button class="secondary-btn" onclick="loadAudit()">REFRESH AUDIT LOG</button>
+        <div id="auditList" style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;"></div>
+      </div>
     </div>
   </section>
 
   <nav>
-    <button class="active" onclick="goTab('chat', this)">CHAT</button>
-    <button onclick="goTab('auto', this)">AUTO</button>
-    <button onclick="goTab('memory', this)">RAG</button>
-    <button onclick="goTab('audit', this)">AUDIT</button>
-    <button onclick="goTab('settings', this)">CONFIG</button>
+    <button class="active" data-nav="chat" onclick="goTab('chat', this)">CHAT</button>
+    <button data-nav="auto" onclick="goTab('auto', this)">AUTO</button>
+    <button data-nav="studio" onclick="goTab('studio', this)">STUDIO</button>
+    <button data-nav="memory" onclick="goTab('memory', this)">RAG</button>
+    <button data-nav="settings" onclick="goTab('settings', this)">CONFIG</button>
   </nav>
 </div>
 
 <script>
 (function () {
   const hasNative = typeof window.UltronNative !== 'undefined';
-  const canvas = document.getElementById('orbCanvas');
-  const ctx = canvas.getContext('2d');
+  const canvas = document.getElementById('orbCanvas'), ctx = canvas.getContext('2d');
   const cx = canvas.width / 2, cy = canvas.height / 2;
-
   let currentState = 'idle', killEngaged = false, t = 0;
-  let allApps = [], pendingApprovals = [];
+  let allApps = [], pendingApprovals = [], videoClips = [], trendTopics = [];
+  let pImg = null;
+  const pState = { rot: 0, flipH: 1, crop: 'orig', preset: 'none' };
+  window.pState = pState;
 
   const MODES = {
-    idle:      { speed: 0.018, pulse: 0.06, color: [239, 68, 68],   sub: 'AGENT TOOLS · FULL-RES VLM · BG ALARMS' },
-    listening: { speed: 0.04,  pulse: 0.13, color: [248, 113, 113], sub: 'LISTENING · SPEAK NOW' },
-    thinking:  { speed: 0.085, pulse: 0.13, color: [245, 158, 11],  sub: 'AGENT LOOP & POLICY CHECK' },
-    speaking:  { speed: 0.06,  pulse: 0.18, color: [239, 68, 68],   sub: 'STREAMING TTS · TAP STOP TTS TO INTERRUPT' },
-    alert:     { speed: 0.10,  pulse: 0.22, color: [220, 38, 38],   sub: 'STOP_ALL ENGAGED' }
+    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'AGENT · EDIT · CLIP · YOUTUBE GROWTH' },
+    listening: { speed: 0.04,  pulse: 0.13, color: [248,113,113], sub: 'LISTENING · SPEAK NOW' },
+    thinking:  { speed: 0.085, pulse: 0.13, color: [245,158,11],  sub: 'AGENT LOOP & POLICY CHECK' },
+    speaking:  { speed: 0.06,  pulse: 0.18, color: [239,68,68],   sub: 'STREAMING TTS · TAP STOP TTS' },
+    alert:     { speed: 0.10,  pulse: 0.22, color: [220,38,38],   sub: 'STOP_ALL ENGAGED' }
   };
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(el._tm); el._tm = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+  window.onStudioToast = showToast;
 
   window.setState = (mode, sub) => {
     currentState = MODES[mode] ? mode : 'idle';
@@ -379,43 +487,27 @@
 
   function drawOrb() {
     const m = MODES[currentState], [r, g, b] = m.color;
-    t += m.speed;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    t += m.speed; ctx.clearRect(0, 0, canvas.width, canvas.height);
     const breath = 1 + Math.sin(t * 2.2) * m.pulse;
-    const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, 76 * breath);
-    glow.addColorStop(0, `rgba(${r},${g},${b},0.55)`);
-    glow.addColorStop(0.5, `rgba(${r},${g},${b},0.16)`);
-    glow.addColorStop(1, 'rgba(5,8,17,0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, 82, 0, Math.PI * 2); ctx.fill();
-
+    const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, 70 * breath);
+    glow.addColorStop(0, `rgba(${r},${g},${b},0.55)`); glow.addColorStop(0.5, `rgba(${r},${g},${b},0.16)`); glow.addColorStop(1, 'rgba(5,8,17,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, 76, 0, Math.PI * 2); ctx.fill();
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(-t); ctx.lineWidth = 3;
-    for (let i = 0; i < 6; i++) {
-      const a = i * (Math.PI / 3) + 0.15;
-      ctx.strokeStyle = i % 2 === 0 ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.35)`;
-      ctx.beginPath(); ctx.arc(0, 0, 55, a, a + 0.62); ctx.stroke();
-    }
+    for (let i = 0; i < 6; i++) { const a = i * (Math.PI / 3) + 0.15; ctx.strokeStyle = i % 2 === 0 ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.35)`; ctx.beginPath(); ctx.arc(0, 0, 50, a, a + 0.62); ctx.stroke(); }
     ctx.restore();
-
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 1.5); ctx.lineWidth = 2;
-    for (let i = 0; i < 12; i++) {
-      const a = i * (Math.PI / 6);
-      const len = currentState === 'speaking' ? 6 + Math.abs(Math.sin(t * 4 + i)) * 8 : 5;
-      ctx.strokeStyle = 'rgba(254,202,202,0.55)';
-      ctx.beginPath(); ctx.moveTo(Math.cos(a)*37, Math.sin(a)*37); ctx.lineTo(Math.cos(a)*(37+len), Math.sin(a)*(37+len)); ctx.stroke();
-    }
+    for (let i = 0; i < 12; i++) { const a = i * (Math.PI / 6); const len = currentState === 'speaking' ? 5 + Math.abs(Math.sin(t*4+i))*7 : 4; ctx.strokeStyle = 'rgba(254,202,202,0.55)'; ctx.beginPath(); ctx.moveTo(Math.cos(a)*34, Math.sin(a)*34); ctx.lineTo(Math.cos(a)*(34+len), Math.sin(a)*(34+len)); ctx.stroke(); }
     ctx.restore();
-
-    const core = ctx.createRadialGradient(cx, cy, 2, cx, cy, 24);
+    const core = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
     core.addColorStop(0, '#fff1f2'); core.addColorStop(0.32, `rgb(${r},${g},${b})`); core.addColorStop(1, 'rgba(127,29,29,0.95)');
-    ctx.fillStyle = core; ctx.beginPath(); ctx.arc(cx, cy, 20 * (0.96 + Math.sin(t*2.5)*0.06), 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI*2); ctx.stroke();
+    ctx.fillStyle = core; ctx.beginPath(); ctx.arc(cx, cy, 19 * (0.96 + Math.sin(t*2.5)*0.06), 0, Math.PI*2); ctx.fill();
     requestAnimationFrame(drawOrb);
   }
   drawOrb();
 
   function addMsg(role, text, tag, shouldSpeak) {
-    const box = document.getElementById('messages');
-    const div = document.createElement('div'); div.className = 'msg ' + role;
+    const box = document.getElementById('messages'), div = document.createElement('div');
+    div.className = 'msg ' + role;
     if (tag) { const sp = document.createElement('span'); sp.className = 'tag'; sp.textContent = tag; div.appendChild(sp); }
     div.appendChild(document.createTextNode(text));
     box.appendChild(div); box.scrollTop = box.scrollHeight;
@@ -428,38 +520,39 @@
     try { const v = Function('"use strict";return (' + c + ')')(); return typeof v === 'number' && isFinite(v) ? v : null; } catch { return null; }
   }
 
-  window.onVaultUnlocked = () => {
-    document.getElementById('lockOverlay').classList.remove('open');
-    document.getElementById('lockErr').textContent = '';
-  };
-  window.attemptPinUnlock = () => {
-    if (!hasNative) { window.onVaultUnlocked(); return; }
-    const pin = document.getElementById('unlockPinInput').value;
-    if (UltronNative.verifyPin(pin)) {
-      document.getElementById('unlockPinInput').value = '';
-      window.onVaultUnlocked();
-    } else {
-      document.getElementById('lockErr').textContent = 'Incorrect PIN.';
-    }
-  };
-  window.attemptBioUnlock = () => { if (hasNative) UltronNative.unlockWithDeviceBiometric(); };
-
+  // Navigation
   window.goTab = (name, btn) => {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
     document.getElementById('scr-' + name).classList.add('active');
-    btn.classList.add('active');
+    (btn || document.querySelector(`nav button[data-nav="${name}"]`)).classList.add('active');
     if (name === 'auto') { loadReminders(); renderApprovals(); if (!allApps.length) loadApps(); }
     if (name === 'memory') loadMemories();
-    if (name === 'audit') loadAudit();
-    if (name === 'settings') loadSettings();
+    if (name === 'settings') { loadSettings(); loadAudit(); }
   };
+  window.switchStudio = (pane, btn) => {
+    document.querySelectorAll('.studio-pane').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
+    document.getElementById('st-' + pane).classList.add('active');
+    (btn || document.querySelector(`.subtab[data-st="${pane}"]`)).classList.add('active');
+  };
+  window.goStudio = pane => { window.goTab('studio'); window.switchStudio(pane); };
 
+  // Lock
+  window.onVaultUnlocked = () => { document.getElementById('lockOverlay').classList.remove('open'); document.getElementById('lockErr').textContent = ''; };
+  window.attemptPinUnlock = () => {
+    if (!hasNative) { window.onVaultUnlocked(); return; }
+    if (UltronNative.verifyPin(document.getElementById('unlockPinInput').value)) { document.getElementById('unlockPinInput').value = ''; window.onVaultUnlocked(); }
+    else document.getElementById('lockErr').textContent = 'Incorrect PIN.';
+  };
+  window.attemptBioUnlock = () => { if (hasNative) UltronNative.unlockWithDeviceBiometric(); };
+
+  // Voice & Cam
   window.startVoice = () => hasNative ? UltronNative.startVoice() : null;
   window.silenceVoice = () => { if (hasNative) UltronNative.stopSpeaking(); if (!killEngaged) setState('idle'); };
   window.openCam = () => hasNative ? UltronNative.openCamera() : null;
   window.onVoiceTranscript = txt => { document.getElementById('chatInput').value = txt; sendChat(); };
-  window.onVoiceError = msg => addMsg('bot', msg, 'SYSTEM');
+  window.onVoiceError = msg => showToast(msg);
   window.onNativeReply = jsonStr => {
     try { const r = JSON.parse(jsonStr); addMsg('bot', r.reply || '', 'ULTRON // ' + (r.mode || 'AI'), true); }
     catch { addMsg('bot', String(jsonStr), 'ULTRON'); }
@@ -473,14 +566,15 @@
       btn.textContent = 'RESET'; btn.classList.add('reset'); setState('alert');
       document.getElementById('torchTile').classList.remove('on');
       if (hasNative) UltronNative.triggerStopAll();
-      addMsg('bot', 'STOP_ALL engaged. Voice, hands-free loop, torch, and tools halted.', 'SAFETY // KILL-SWITCH');
+      addMsg('bot', 'STOP_ALL engaged. Voice, torch, hands-free & tool loop halted.', 'SAFETY');
     } else {
       killEngaged = false; btn.textContent = 'STOP_ALL'; btn.classList.remove('reset'); setState('idle');
       if (hasNative) UltronNative.resetKillSwitch();
-      addMsg('bot', 'Kill-switch cleared. Standing by, Boss.', 'CORE // RESET');
+      addMsg('bot', 'Kill-switch cleared.', 'CORE');
     }
   };
 
+  // Device controls
   window.doTorch = () => { if (!hasNative) return; const m = UltronNative.toggleTorch(); document.getElementById('torchTile').classList.toggle('on', m.includes('ON')); document.getElementById('statusCard').textContent = m; };
   window.doBattery = () => { if (hasNative) document.getElementById('statusCard').textContent = UltronNative.getBatterySummary(); };
   window.doVol = up => { if (hasNative) document.getElementById('statusCard').textContent = UltronNative.adjustVolume(up); };
@@ -490,40 +584,43 @@
   window.loadApps = () => { if (!hasNative) return; allApps = JSON.parse(UltronNative.listApps()).sort((a,b)=>a.name.localeCompare(b.name)); renderApps(); };
   window.renderApps = () => {
     const q = (document.getElementById('appFilter').value || '').toLowerCase();
-    const list = allApps.filter(a => a.name.toLowerCase().includes(q)).slice(0, 40);
-    document.getElementById('appGrid').innerHTML = list.map(a => `<button class="app-btn" onclick="launchAppByName('${escAttr(a.name)}')">${esc(a.name)}</button>`).join('') || '<span style="color:#94a3b8;font-size:10px;">Tap LOAD to list apps.</span>';
+    document.getElementById('appGrid').innerHTML = allApps.filter(a => a.name.toLowerCase().includes(q)).slice(0, 40)
+      .map(a => `<button class="app-btn" onclick="launchAppByName('${escAttr(a.name)}')">${esc(a.name)}</button>`).join('') || '<span style="color:#94a3b8;font-size:10px;">Tap LOAD to list apps.</span>';
   };
   window.launchAppByName = n => { if (hasNative) document.getElementById('statusCard').textContent = UltronNative.launchApp(n); };
 
+  // Inline-editable Reminders
   window.addRem = () => {
     if (!hasNative) return;
-    const txt = document.getElementById('remText').value.trim();
-    const mins = parseInt(document.getElementById('remMins').value || '5', 10);
+    const txt = document.getElementById('remText').value.trim(), mins = parseInt(document.getElementById('remMins').value || '5', 10);
     if (!txt) return;
-    UltronNative.addReminder(txt, mins);
-    document.getElementById('remText').value = '';
-    loadReminders();
+    UltronNative.addReminder(txt, mins); document.getElementById('remText').value = ''; loadReminders();
+  };
+  window.editRem = (id, oldTxt) => {
+    const next = prompt('Edit reminder text:', oldTxt);
+    if (next && next.trim() && hasNative) { UltronNative.editReminder(id, next.trim()); loadReminders(); }
   };
   window.delRem = id => { if (hasNative) { UltronNative.deleteReminder(id); loadReminders(); } };
   function loadReminders() {
     const items = hasNative ? JSON.parse(UltronNative.getReminders()) : [];
     document.getElementById('remList').innerHTML = items.length ? items.map(r => {
       const dt = new Date(r.due_at_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      return `<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(148,163,184,0.12);padding-top:5px;">
-        <span>${r.fired ? '✓ ' : '🔔 '}${esc(r.text)} (${dt})</span>
-        <button class="del-btn" onclick="delRem(${r.id})">DEL</button></div>`;
-    }).join('') : '<span style="color:#94a3b8;font-size:10px;">No active background reminders.</span>';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(148,163,184,0.12);padding-top:5px;gap:6px;">
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;">${r.fired ? '✓ ' : '🔔 '}${esc(r.text)} (${dt})</span>
+        <div class="act-row"><button class="del-btn" onclick="editRem(${r.id}, '${escAttr(r.text)}')">EDIT</button><button class="del-btn" onclick="delRem(${r.id})">DEL</button></div></div>`;
+    }).join('') : '<span style="color:#94a3b8;font-size:10px;">No active reminders.</span>';
   }
 
+  // Tier 3 approvals
   window.queueApproval = (kind, a1, a2, a3) => {
     const target = kind === 'macrodroid' ? a1 : a3;
     if (!target || !target.trim()) return;
-    pendingApprovals.push({ id: 'apr_' + Math.random().toString(16).slice(2, 7), kind, a1: a1.trim(), a2, a3: (a3 || '').trim() });
+    pendingApprovals.push({ id: 'apr_' + Math.random().toString(16).slice(2,7), kind, a1: a1.trim(), a2, a3: (a3||'').trim() });
     renderApprovals();
   };
   function renderApprovals() {
     document.getElementById('approvalBox').innerHTML = pendingApprovals.map(p => `
-      <div class="card" style="margin-top:6px;border-color:rgba(239,68,68,0.5);">
+      <div class="card" style="margin-top:5px;border-color:rgba(239,68,68,0.5);">
         <div class="head"><span>${p.id}</span><span>APPROVE?</span></div>
         ${esc(p.kind.toUpperCase())}: ${esc(p.a1)} ${esc(p.a2)} ${esc(p.a3)}
         <div class="approval-row">
@@ -539,78 +636,269 @@
     if (ok && item && hasNative) UltronNative.runApprovedWebhook(item.kind, item.a1, item.a2, item.a3);
   };
 
+  // ---- STUDIO: DOCS ----
+  window.openDoc = () => { if (hasNative) UltronNative.openDocFile(); };
+  window.saveDoc = () => { if (hasNative) UltronNative.saveDocFile(document.getElementById('docName').value, document.getElementById('docBody').value); };
+  window.onDocLoaded = txt => { document.getElementById('docBody').value = txt; updateDocStats(); showToast('Loaded document.'); };
+  window.updateDocStats = () => {
+    const v = document.getElementById('docBody').value;
+    const words = v.trim() ? v.trim().split(/\s+/).length : 0;
+    document.getElementById('docStats').textContent = `${words} words · ${v.length} chars · ${v.split('\n').length} lines`;
+  };
+  window.docTransform = mode => {
+    const el = document.getElementById('docBody');
+    if (mode === 'trim') el.value = el.value.split('\n').map(l => l.trimEnd()).join('\n').trim();
+    else if (mode === 'upper') el.value = el.value.toUpperCase();
+    else if (mode === 'title') el.value = el.value.replace(/\b\w/g, c => c.toUpperCase());
+    else if (mode === 'json') { try { el.value = JSON.stringify(JSON.parse(el.value), null, 2); } catch { showToast('Invalid JSON.'); } }
+    updateDocStats();
+  };
+  window.runDocAi = () => {
+    const inst = document.getElementById('docAiPrompt').value.trim();
+    if (!inst) { showToast('Enter an edit instruction first.'); return; }
+    if (hasNative) { showToast('Running AI edit...'); UltronNative.aiEditDoc(inst, document.getElementById('docBody').value); }
+  };
+
+  // ---- STUDIO: PHOTO ----
+  window.pickPhoto = () => { if (hasNative) UltronNative.pickPhotoForEdit(); };
+  window.onPhotoLoaded = dataUrl => {
+    const img = new Image();
+    img.onload = () => { pImg = img; pState.rot = 0; pState.flipH = 1; pState.crop = 'orig'; pState.preset = 'none'; renderPhoto(); showToast('Photo loaded!'); };
+    img.src = dataUrl;
+  };
+  window.setCrop = c => { pState.crop = c; renderPhoto(); };
+  window.setPreset = p => {
+    pState.preset = p;
+    const b = document.getElementById('pBright'), ct = document.getElementById('pContrast'), s = document.getElementById('pSat');
+    if (p === 'none') { b.value = 100; ct.value = 100; s.value = 100; }
+    else if (p === 'cinema') { b.value = 96; ct.value = 128; s.value = 112; }
+    else if (p === 'bw') { b.value = 105; ct.value = 130; s.value = 0; }
+    else if (p === 'crimson') { b.value = 95; ct.value = 132; s.value = 130; }
+    renderPhoto();
+  };
+  window.resetPhoto = () => { pState.rot = 0; pState.flipH = 1; pState.crop = 'orig'; document.getElementById('pText').value = ''; window.setPreset('none'); };
+  window.renderPhoto = () => {
+    const cv = document.getElementById('photoCanvas'), c = cv.getContext('2d');
+    if (!pImg) { c.fillStyle = '#070b16'; c.fillRect(0,0,cv.width,cv.height); c.fillStyle='#94a3b8'; c.font='16px monospace'; c.textAlign='center'; c.fillText('Tap LOAD PHOTO to edit', cv.width/2, cv.height/2); return; }
+    let sw = pImg.width, sh = pImg.height, sx = 0, sy = 0;
+    if (pState.crop !== 'orig') {
+      const [rw, rh] = pState.crop.split(':').map(Number);
+      const target = rw / rh, cur = sw / sh;
+      if (cur > target) { const nw = sh * target; sx = (sw - nw) / 2; sw = nw; }
+      else { const nh = sw / target; sy = (sh - nh) / 2; sh = nh; }
+    }
+    const rot90 = (pState.rot === 90 || pState.rot === 270);
+    const outW = rot90 ? sh : sw, outH = rot90 ? sw : sh;
+    const scale = Math.min(1, 1080 / Math.max(outW, outH));
+    cv.width = Math.round(outW * scale); cv.height = Math.round(outH * scale);
+    c.save();
+    c.filter = `brightness(${document.getElementById('pBright').value}%) contrast(${document.getElementById('pContrast').value}%) saturate(${document.getElementById('pSat').value}%)`;
+    c.translate(cv.width / 2, cv.height / 2);
+    c.rotate((pState.rot * Math.PI) / 180);
+    c.scale(pState.flipH, 1);
+    const dw = sw * scale, dh = sh * scale;
+    c.drawImage(pImg, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+    c.restore();
+    if (pState.preset === 'crimson') {
+      c.fillStyle = 'rgba(185, 28, 28, 0.22)'; c.fillRect(0, 0, cv.width, cv.height);
+    }
+    const txt = document.getElementById('pText').value.trim();
+    if (txt) {
+      const pos = document.getElementById('pPos').value;
+      const fs = Math.max(22, Math.round(cv.width * 0.068));
+      c.font = `bold ${fs}px sans-serif`; c.textAlign = 'center';
+      const y = pos === 'top' ? fs + 18 : (pos === 'center' ? cv.height / 2 : cv.height - 24);
+      c.lineWidth = Math.max(3, Math.round(fs * 0.14)); c.strokeStyle = '#000';
+      c.strokeText(txt, cv.width / 2, y); c.fillStyle = '#fff'; c.fillText(txt, cv.width / 2, y);
+    }
+  };
+  window.exportPhoto = () => {
+    if (!pImg) { showToast('Load a photo first.'); return; }
+    if (hasNative) UltronNative.saveEditedPhoto('ultron_edit.jpg', document.getElementById('photoCanvas').toDataURL('image/jpeg', 0.92));
+  };
+  renderPhoto();
+
+  // ---- STUDIO: VIDEO CLIPPER & RANKING ----
+  window.pickVideoFile = () => { if (hasNative) UltronNative.pickVideo(); };
+  window.onVideoLoaded = jsonStr => {
+    const meta = JSON.parse(jsonStr);
+    document.getElementById('videoMeta').textContent =
+      `Loaded: ${meta.width}x${meta.height} · ${meta.duration_sec}s · ${meta.is_vertical ? 'Vertical 9:16' : 'Horizontal 16:9'}`;
+    document.getElementById('clipStart').value = 0;
+    document.getElementById('clipEnd').value = Math.min(30, meta.duration_sec || 30);
+    videoClips = meta.clips || [];
+    renderClips();
+    showToast('Video analyzed — ' + videoClips.length + ' candidate clips ready.');
+  };
+  window.resplitClips = () => {
+    if (!hasNative) return;
+    const sec = parseInt(document.getElementById('chunkSec').value || '30', 10);
+    videoClips = JSON.parse(UltronNative.suggestVideoClips(sec));
+    renderClips();
+  };
+  function clipTotal(cl) {
+    return Math.round(((cl.hook * 0.35) + (cl.pacing * 0.25) + (cl.clarity * 0.20) + (cl.relevance * 0.20)) * 10);
+  }
+  window.updateClipScore = (idx, field, val) => {
+    videoClips[idx][field] = Math.max(1, Math.min(10, parseInt(val || '5', 10)));
+    document.getElementById('cs_' + idx).textContent = clipTotal(videoClips[idx]) + '/100';
+  };
+  window.rankClipsNow = () => { videoClips.sort((a, b) => clipTotal(b) - clipTotal(a)); renderClips(); showToast('Clips ranked highest to lowest!'); };
+  window.useClip = (s, e) => { document.getElementById('clipStart').value = s; document.getElementById('clipEnd').value = e; showToast(`Selected ${s}s–${e}s`); };
+  window.exportClip = audioOnly => {
+    const s = parseFloat(document.getElementById('clipStart').value || '0');
+    const e = parseFloat(document.getElementById('clipEnd').value || '30');
+    if (e <= s) { showToast('End time must be greater than start time.'); return; }
+    if (hasNative) UltronNative.exportVideoClip(s, e, audioOnly, audioOnly ? `ultron_audio_${s}_${e}.m4a` : `ultron_clip_${s}_${e}.mp4`);
+  };
+  function renderClips() {
+    document.getElementById('clipList').innerHTML = videoClips.map((cl, i) => `
+      <div class="clip-row">
+        <div style="display:flex;justify-content:space-between;color:#f87171;font-weight:700;">
+          <span>#${i+1} ${esc(cl.label)} (${cl.start_sec}s–${cl.end_sec}s)</span>
+          <span id="cs_${i}" style="color:#10b981;">${clipTotal(cl)}/100</span>
+        </div>
+        <div class="clip-scores">
+          <label>HOOK<input type="number" min="1" max="10" value="${cl.hook}" onchange="updateClipScore(${i},'hook',this.value)"></label>
+          <label>PACE<input type="number" min="1" max="10" value="${cl.pacing}" onchange="updateClipScore(${i},'pacing',this.value)"></label>
+          <label>CLR<input type="number" min="1" max="10" value="${cl.clarity}" onchange="updateClipScore(${i},'clarity',this.value)"></label>
+          <label>REL<input type="number" min="1" max="10" value="${cl.relevance}" onchange="updateClipScore(${i},'relevance',this.value)"></label>
+        </div>
+        <div class="btn-row">
+          <button class="mini-btn" style="flex:1;" onclick="useClip(${cl.start_sec},${cl.end_sec})">LOAD RANGE</button>
+          <button class="mini-btn mic" style="flex:1;" onclick="useClip(${cl.start_sec},${cl.end_sec});exportClip(false)">EXPORT MP4</button>
+        </div>
+      </div>`).join('') || '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Upload a video to auto-split &amp; rank clips.</div>';
+  }
+
+  // ---- STUDIO: GROWTH & TRENDS ----
+  window.loadTrends = () => {
+    if (!hasNative) return;
+    document.getElementById('trendList').textContent = 'Fetching live Google Trends...';
+    UltronNative.fetchTrendingTopics(document.getElementById('trendGeo').value);
+  };
+  window.onTrendsLoaded = jsonStr => {
+    const data = JSON.parse(jsonStr);
+    if (!data.ok) { document.getElementById('trendList').textContent = data.error || 'Offline.'; return; }
+    trendTopics = data.topics || [];
+    document.getElementById('trendList').innerHTML = trendTopics.map(it =>
+      `<div style="padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.12);display:flex;justify-content:space-between;gap:8px;">
+        <span><b>#${it.rank}</b> ${esc(it.topic)}</span><span style="color:#10b981;white-space:nowrap;">${esc(it.traffic)}</span></div>`
+    ).join('') || 'No topics returned.';
+  };
+  window.scoreYouTube = () => {
+    if (!hasNative) return;
+    const res = JSON.parse(UltronNative.analyzeYouTube(
+      document.getElementById('ytTitle').value,
+      document.getElementById('ytDesc').value,
+      document.getElementById('ytTags').value,
+      parseFloat(document.getElementById('ytDur').value || '45'),
+      document.getElementById('ytFmt').value === 'short'
+    ));
+    const bar = (lbl, v, m) => `<div style="font-size:10px;display:flex;justify-content:space-between;"><span>${lbl}</span><span>${v}/${m}</span></div><div class="score-bar"><div class="score-fill" style="width:${Math.round((v/m)*100)}%"></div></div>`;
+    const tips = (res.tips || []).map(tp => `• ${esc(tp)}`).join('<br>');
+    document.getElementById('ytScoreBox').innerHTML = `
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px;">
+        <span class="score-big">${res.total_score}/100</span>
+        <span style="color:#f87171;font-weight:700;">GRADE ${res.grade}</span>
+      </div>
+      ${bar('Title CTR', res.title_ctr_score, res.title_ctr_max)}
+      ${bar('Description SEO', res.description_seo_score, res.description_seo_max)}
+      ${bar('Tag Coverage', res.tags_score, res.tags_max)}
+      ${bar('Format / Retention Fit', res.format_fit_score, res.format_fit_max)}
+      <div style="font-size:10px;color:#cbd5e1;margin-top:6px;">${tips || '✓ Strong packaging across all checks!'}</div>
+      <div style="font-size:9px;color:#64748b;margin-top:4px;">${esc(res.note)}</div>`;
+  };
+  window.aiOptimizeYouTube = () => {
+    if (!hasNative) return;
+    document.getElementById('ytAiBox').textContent = 'Generating AI titles, hook, description & clip plan...';
+    const summary = trendTopics.slice(0, 8).map(t => `${t.rank}. ${t.topic} (${t.traffic})`).join('\n');
+    UltronNative.aiYouTubeOptimize(
+      document.getElementById('ytTitle').value,
+      document.getElementById('ytDesc').value,
+      document.getElementById('ytTags').value,
+      document.getElementById('ytNiche').value,
+      summary,
+      document.getElementById('ytFmt').value === 'short'
+    );
+  };
+  window.onGrowthAiResult = txt => { document.getElementById('ytAiBox').textContent = txt; };
+
+  // ---- CHAT ----
   window.quickCmd = txt => { document.getElementById('chatInput').value = txt; sendChat(); };
   window.sendChat = () => {
     const inp = document.getElementById('chatInput'), text = inp.value.trim();
-    if (!text) return;
-    inp.value = ''; addMsg('user', text);
+    if (!text) return; inp.value = ''; addMsg('user', text);
     if (text.toUpperCase() === 'STOP_ALL') { if (!killEngaged) toggleStopAll(); return; }
     if (text === '/reset') { if (killEngaged) toggleStopAll(); return; }
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'ULTRON v3.0.0 CAPABILITIES:\n' +
-        '• Multi-step Gemini Function Calling (14 device tools)\n' +
-        '• Background OS reminders (AlarmManager notifications)\n' +
-        '• Full-res Camera + EXIF OCR/VLM (HD SCAN)\n' +
-        '• Semantic Vector RAG memory + AES-256-GCM backups\n' +
-        '• PIN / Biometric Lock + Hands-Free voice loop\n' +
-        '• Clause-streaming TTS (no 450-char limit)\n' +
-        '• Local commands: battery, torch on/off, volume 70%, open <app>, remind me in 5 min ..., call/sms, search <q>, camera, STOP_ALL', 'HELP', false);
+        'PROJECT ULTRON v4.0.0:\n' +
+        '• STUDIO → DOCS: file/code editor + AI rewrite\n' +
+        '• STUDIO → PHOTO: crop, filters, text overlay, save JPEG\n' +
+        '• STUDIO → VIDEO: lossless MP4 clipper, M4A audio & clip ranking\n' +
+        '• STUDIO → GROWTH: live Google Trends + YouTube 0–100 score + AI optimizer\n' +
+        '• AUTO: torch, battery, volume, apps, bg reminders (inline EDIT)\n' +
+        '• RAG: semantic vector memory (inline EDIT) + AES-256-GCM backups\n' +
+        '• Chat commands: battery, torch on/off, remind me in 5m ..., open <app>, search <q>, camera, STOP_ALL', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
-      const body = text.slice(10).trim();
+      const b = text.slice(10).trim();
       if (hasNative) {
-        const res = body.includes('=')
-          ? JSON.parse(UltronNative.rememberFact(body.slice(0, body.indexOf('=')).trim(), body.slice(body.indexOf('=') + 1).trim()))
-          : JSON.parse(UltronNative.addMemory(body, 'note'));
-        addMsg('bot', res.ok ? 'Saved to vector memory, Boss.' : res.error, 'RAG MEMORY', res.ok);
+        const res = b.includes('=')
+          ? JSON.parse(UltronNative.rememberFact(b.slice(0, b.indexOf('=')).trim(), b.slice(b.indexOf('=') + 1).trim()))
+          : JSON.parse(UltronNative.addMemory(b, 'note'));
+        addMsg('bot', res.ok ? 'Saved to vector memory.' : res.error, 'RAG', res.ok);
       }
       return;
     }
     if (text.startsWith('/recall ')) {
-      const k = text.slice(8).trim();
-      const val = hasNative ? UltronNative.recallFact(k) : '';
-      addMsg('bot', val ? (k + ' = ' + val) : ('No exact fact for "' + k + '". Check RAG tab.'), 'RAG MEMORY', !!val);
+      const k = text.slice(8).trim(), val = hasNative ? UltronNative.recallFact(k) : '';
+      addMsg('bot', val ? `${k} = ${val}` : `No exact fact for "${k}".`, 'RAG', !!val);
       return;
     }
-    const mathVal = safeMath(text);
-    if (mathVal !== null) {
-      if (hasNative) UltronNative.logAudit('safe_math', text + ' = ' + mathVal, 'ok');
-      addMsg('bot', 'Result: ' + mathVal, 'SAFE MATH', true);
-      return;
-    }
+    const mv = safeMath(text);
+    if (mv !== null) { if (hasNative) UltronNative.logAudit('safe_math', `${text}=${mv}`, 'ok'); addMsg('bot', 'Result: ' + mv, 'MATH', true); return; }
     setState('thinking');
     if (hasNative) UltronNative.queryAsync(text);
   };
 
+  // ---- RAG MEMORY (INLINE EDITABLE) ----
   window.saveMemoryNote = () => {
     const inp = document.getElementById('memInput'), txt = inp.value.trim();
-    if (!txt || !hasNative) return;
-    inp.value = '';
+    if (!txt || !hasNative) return; inp.value = '';
     const res = JSON.parse(UltronNative.addMemory(txt, 'note'));
-    if (!res.ok) addMsg('bot', res.error, 'SAFETY');
+    if (!res.ok) showToast(res.error);
     loadMemories();
   };
-  function renderMemCards(items) {
-    document.getElementById('memoryList').innerHTML = items.length
-      ? items.map(m => `<div class="card"><div class="head"><span>#${m.id} · ${esc(m.category)}${m.score !== undefined ? ' · sim ' + m.score : ''}</span><button class="del-btn" onclick="delMem(${m.id})">FORGET</button></div>${esc(m.content)}</div>`).join('')
-      : '<div class="card">No matching memories.</div>';
-  }
-  window.loadMemories = () => { renderMemCards(hasNative ? JSON.parse(UltronNative.getMemories()) : []); };
-  window.searchMem = () => {
-    const q = document.getElementById('memSearch').value.trim();
-    if (!q) { loadMemories(); return; }
-    if (hasNative) renderMemCards(JSON.parse(UltronNative.searchMemory(q)));
+  window.editMem = (id, oldTxt) => {
+    const next = prompt('Edit memory note:', oldTxt);
+    if (next && next.trim() && hasNative) {
+      const res = JSON.parse(UltronNative.editMemory(id, next.trim()));
+      if (!res.ok) showToast(res.error || 'Update failed.');
+      loadMemories();
+    }
   };
   window.delMem = id => { if (hasNative) UltronNative.deleteMemory(id); loadMemories(); };
-  function loadAudit() {
+  function renderMemCards(items) {
+    document.getElementById('memoryList').innerHTML = items.length ? items.map(m =>
+      `<div class="card"><div class="head"><span>#${m.id} · ${esc(m.category)}${m.score !== undefined ? ' · sim ' + m.score : ''}</span>
+      <div class="act-row"><button class="del-btn" onclick="editMem(${m.id}, '${escAttr(m.content)}')">EDIT</button>
+      <button class="del-btn" onclick="delMem(${m.id})">DEL</button></div></div>${esc(m.content)}</div>`
+    ).join('') : '<div class="card">No matching memories.</div>';
+  }
+  window.loadMemories = () => renderMemCards(hasNative ? JSON.parse(UltronNative.getMemories()) : []);
+  window.searchMem = () => { const q = document.getElementById('memSearch').value.trim(); if (!q) return loadMemories(); if (hasNative) renderMemCards(JSON.parse(UltronNative.searchMemory(q))); };
+
+  // ---- AUDIT & SETTINGS ----
+  window.loadAudit = () => {
     const items = hasNative ? JSON.parse(UltronNative.getAudit()) : [];
     document.getElementById('auditList').innerHTML = items.map(e =>
-      `<div class="card"><div class="head"><span>${esc(e.tool_name)}</span><span>${esc(e.status.toUpperCase())}</span></div>${esc(e.agent_id)} · ${esc(e.approved_by)} · ${esc(e.args_summary || '')}</div>`
-    ).join('');
-  }
+      `<div style="border-bottom:1px solid rgba(148,163,184,0.12);padding:5px 0;font-size:10px;"><b>${esc(e.tool_name)}</b> [${esc(e.status)}] · ${esc(e.agent_id)} · ${esc(e.args_summary || '')}</div>`
+    ).join('') || 'No audit entries yet.';
+  };
   function loadSettings() {
     if (!hasNative) return;
     const cfg = JSON.parse(UltronNative.getConfig());
@@ -621,47 +909,33 @@
     document.getElementById('cfgVoice').checked = cfg.voiceEnabled !== false;
     document.getElementById('cfgHandsFree').checked = !!cfg.handsFree;
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
-    document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token (optional)';
-    document.getElementById('modePill').textContent = cfg.backendUrl ? 'BACKEND' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v3.0 AI');
-    if (cfg.hasPin && !cfg.unlocked) {
-      document.getElementById('lockOverlay').classList.add('open');
-    }
+    document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
+    document.getElementById('modePill').textContent = cfg.backendUrl ? 'BACKEND' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v4.0 STUDIO');
+    if (cfg.hasPin && !cfg.unlocked) document.getElementById('lockOverlay').classList.add('open');
   }
   window.saveSettings = () => {
     if (!hasNative) return;
     UltronNative.saveConfig(
-      document.getElementById('cfgKey').value.trim(),
-      document.getElementById('cfgModel').value,
-      document.getElementById('cfgBackend').value.trim(),
-      document.getElementById('cfgMacro').value.trim(),
-      document.getElementById('cfgHaUrl').value.trim(),
-      document.getElementById('cfgHaToken').value.trim(),
-      document.getElementById('cfgVoice').checked,
-      document.getElementById('cfgHandsFree').checked
+      document.getElementById('cfgKey').value.trim(), document.getElementById('cfgModel').value,
+      document.getElementById('cfgBackend').value.trim(), document.getElementById('cfgMacro').value.trim(),
+      document.getElementById('cfgHaUrl').value.trim(), document.getElementById('cfgHaToken').value.trim(),
+      document.getElementById('cfgVoice').checked, document.getElementById('cfgHandsFree').checked
     );
-    document.getElementById('cfgKey').value = '';
-    document.getElementById('cfgHaToken').value = '';
-    loadSettings();
-    addMsg('bot', 'Settings saved privately on device, Boss.', 'SYSTEM', true);
+    document.getElementById('cfgKey').value = ''; document.getElementById('cfgHaToken').value = '';
+    loadSettings(); showToast('Settings saved privately on device.');
   };
-  window.clearKey = () => { if (hasNative) { UltronNative.clearGeminiKey(); loadSettings(); addMsg('bot', 'Saved keys removed from device.', 'PRIVACY'); } };
-  window.savePin = () => {
-    if (!hasNative) return;
-    const p = document.getElementById('newPinInput').value.trim();
-    const res = JSON.parse(UltronNative.setPin(p));
-    document.getElementById('newPinInput').value = '';
-    addMsg('bot', res.ok ? 'PIN lock enabled (salted SHA-256).' : res.error, 'SECURITY');
-  };
-  window.disablePin = () => { if (hasNative) { UltronNative.removePin(); addMsg('bot', 'PIN lock disabled.', 'SECURITY'); } };
+  window.clearKey = () => { if (hasNative) { UltronNative.clearGeminiKey(); loadSettings(); showToast('Saved keys removed.'); } };
+  window.savePin = () => { if (!hasNative) return; const r = JSON.parse(UltronNative.setPin(document.getElementById('newPinInput').value.trim())); document.getElementById('newPinInput').value = ''; showToast(r.ok ? 'PIN lock enabled.' : r.error); };
+  window.disablePin = () => { if (hasNative) { UltronNative.removePin(); showToast('PIN lock disabled.'); } };
   window.exportBackup = () => { if (hasNative) UltronNative.startEncryptedExport(document.getElementById('bkPass').value); };
   window.importBackup = () => { if (hasNative) UltronNative.startEncryptedImport(document.getElementById('bkPass').value); };
 
-  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
   function escAttr(s) { return String(s).replace(/['\\]/g, '\\$&'); }
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
   loadSettings();
-  addMsg('bot', 'Project Ultron v3.0.0 online, Boss.\nUpgraded: 14-tool Gemini Agent, background OS reminders, full-res VLM/OCR, vector RAG, clause TTS, PIN/biometric lock & AES-256-GCM backups.', 'ULTRON // v3.0.0', false);
+  addMsg('bot', 'Project Ultron v4.0.0 Studio online, Boss.\nNew STUDIO tab: Docs Editor, Photo Studio, Lossless MP4 Video Clipper & Ranking, Live Google Trends & YouTube Algorithm Analyzer!', 'ULTRON // v4.0.0', false);
 })();
 </script>
 </body>

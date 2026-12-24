@@ -65,6 +65,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_DEVICE_AUTH = 1005;
     private static final int REQ_EXPORT_BACKUP = 1006;
     private static final int REQ_IMPORT_BACKUP = 1007;
+    private static final int REQ_OPEN_DOC = 1008;
+    private static final int REQ_SAVE_DOC = 1009;
+    private static final int REQ_PICK_PHOTO = 1010;
+    private static final int REQ_SAVE_PHOTO = 1011;
+    private static final int REQ_PICK_VIDEO = 1012;
+    private static final int REQ_SAVE_CLIP = 1013;
 
     private static final int MAX_TOOL_STEPS = 4;
 
@@ -98,6 +104,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private boolean ttsReady = false;
     private File pendingPhotoFile = null;
     private String pendingBackupPassphrase = "";
+    private String pendingDocContent = "";
+    private byte[] pendingPhotoBytes = null;
+    private Uri selectedVideoUri = null;
+    private double selectedVideoDurationSec = 0.0;
+    private double pendingClipStartSec = 0.0;
+    private double pendingClipEndSec = 30.0;
+    private boolean pendingClipAudioOnly = false;
     private String lastUtteranceId = "";
     private boolean appUnlocked = false;
 
@@ -341,6 +354,126 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     emitEvent("onNativeReply", new JSONObject().put("reply", summary).put("mode", "VAULT").toString());
                 } catch (Exception e) {
                     try { emitEvent("onNativeReply", new JSONObject().put("reply", "Restore failed (wrong passphrase or corrupt file): " + e.getMessage()).put("mode", "VAULT").toString()); } catch (Exception ignored) {}
+                }
+            });
+            return;
+        }
+
+        if (requestCode == REQ_OPEN_DOC && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            executor.execute(() -> {
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) throw new RuntimeException("Could not open document.");
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    int total = 0;
+                    while ((n = is.read(buf)) != -1 && total < 512_000) {
+                        baos.write(buf, 0, n);
+                        total += n;
+                    }
+                    String text = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                    db.logAudit("STUDIO", "doc_open", total + " bytes", "operator", "ok");
+                    emitEvent("onDocLoaded", text);
+                } catch (Exception e) {
+                    emitEvent("onVoiceError", "Open file failed: " + e.getMessage());
+                }
+            });
+            return;
+        }
+
+        if (requestCode == REQ_SAVE_DOC && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final String content = pendingDocContent;
+            pendingDocContent = "";
+            executor.execute(() -> {
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os != null) os.write(content.getBytes(StandardCharsets.UTF_8));
+                    db.logAudit("STUDIO", "doc_save", content.length() + " chars", "operator", "ok");
+                    emitEvent("onStudioToast", "Document saved (" + content.length() + " chars).");
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "Save failed: " + e.getMessage());
+                }
+            });
+            return;
+        }
+
+        if (requestCode == REQ_PICK_PHOTO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            executor.execute(() -> {
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) throw new RuntimeException("Could not open photo.");
+                    Bitmap raw = BitmapFactory.decodeStream(is);
+                    if (raw == null) throw new RuntimeException("Unsupported image format.");
+                    if (raw.getWidth() > 1440) {
+                        int nh = Math.max(1, (int) (raw.getHeight() * (1440f / raw.getWidth())));
+                        raw = Bitmap.createScaledBitmap(raw, 1440, nh, true);
+                    }
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    raw.compress(Bitmap.CompressFormat.JPEG, 92, baos);
+                    String b64 = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                    db.logAudit("STUDIO", "photo_load", raw.getWidth() + "x" + raw.getHeight(), "operator", "ok");
+                    emitEvent("onPhotoLoaded", b64);
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "Photo load failed: " + e.getMessage());
+                }
+            });
+            return;
+        }
+
+        if (requestCode == REQ_SAVE_PHOTO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final byte[] bytes = pendingPhotoBytes;
+            pendingPhotoBytes = null;
+            if (bytes != null) {
+                executor.execute(() -> {
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os != null) os.write(bytes);
+                        db.logAudit("STUDIO", "photo_export", bytes.length + " bytes JPEG", "operator", "ok");
+                        emitEvent("onStudioToast", "Edited photo saved (" + (bytes.length / 1024) + " KB JPEG).");
+                    } catch (Exception e) {
+                        emitEvent("onStudioToast", "Photo save failed: " + e.getMessage());
+                    }
+                });
+            }
+            return;
+        }
+
+        if (requestCode == REQ_PICK_VIDEO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            selectedVideoUri = uri;
+            executor.execute(() -> {
+                try {
+                    JSONObject meta = VideoClipper.inspectVideo(this, uri);
+                    selectedVideoDurationSec = meta.optDouble("duration_sec", 0.0);
+                    meta.put("clips", VideoClipper.suggestClips(selectedVideoDurationSec, 30));
+                    db.logAudit("STUDIO", "video_load", meta.optDouble("duration_sec") + "s", "operator", "ok");
+                    emitEvent("onVideoLoaded", meta.toString());
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "Video load failed: " + e.getMessage());
+                }
+            });
+            return;
+        }
+
+        if (requestCode == REQ_SAVE_CLIP && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri outUri = data.getData();
+            final Uri inUri = selectedVideoUri;
+            final double s = pendingClipStartSec;
+            final double e = pendingClipEndSec;
+            final boolean audioOnly = pendingClipAudioOnly;
+            if (inUri == null) {
+                emitEvent("onStudioToast", "Select a video first.");
+                return;
+            }
+            emitEvent("onStudioToast", audioOnly ? "Extracting audio (.m4a)..." : "Clipping MP4 losslessly...");
+            executor.execute(() -> {
+                try {
+                    JSONObject res = VideoClipper.trimToUri(this, inUri, outUri, s, e, audioOnly);
+                    db.logAudit("STUDIO", audioOnly ? "audio_extract" : "video_clip", s + "s-" + e + "s", "operator", "ok");
+                    emitEvent("onStudioToast", (audioOnly ? "Audio saved! " : "Clip saved! ") + (res.optLong("bytes") / 1024) + " KB (" + s + "s–" + e + "s)");
+                } catch (Exception ex) {
+                    emitEvent("onStudioToast", "Export failed: " + ex.getMessage());
                 }
             });
             return;
@@ -901,6 +1034,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             ReminderReceiver.cancel(MainActivity.this, id);
             return "{\"ok\":" + db.deleteReminder(id) + "}";
         }
+        @JavascriptInterface
+        public String editReminder(long id, String newText) {
+            try { return "{\"ok\":" + db.updateReminder(id, newText) + "}"; }
+            catch (Exception e) { return "{\"ok\":false,\"error\":\"" + e.getMessage().replace("\"", "'") + "\"}"; }
+        }
         @JavascriptInterface public String getReminders() { return db.listRemindersJson().toString(); }
 
         @JavascriptInterface
@@ -912,6 +1050,180 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             } catch (Exception e) { return "{\"ok\":false,\"error\":\"" + e.getMessage().replace("\"", "'") + "\"}"; }
         }
         @JavascriptInterface public String deleteMemory(long id) { return "{\"ok\":" + db.forgetMemory(id) + "}"; }
+        @JavascriptInterface
+        public String editMemory(long id, String newContent) {
+            try {
+                boolean ok = db.updateMemory(id, newContent);
+                db.logAudit("operator", "memory_edit", "id=" + id, "operator", ok ? "ok" : "miss");
+                return "{\"ok\":" + ok + "}";
+            } catch (Exception e) { return "{\"ok\":false,\"error\":\"" + e.getMessage().replace("\"", "'") + "\"}"; }
+        }
+
+        // ---- v4.0.0 STUDIO: Docs / Code Editor ----
+        @JavascriptInterface
+        public void openDocFile() {
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                startActivityForResult(i, REQ_OPEN_DOC);
+            });
+        }
+        @JavascriptInterface
+        public void saveDocFile(String filename, String content) {
+            pendingDocContent = content == null ? "" : content;
+            final String name = (filename == null || filename.trim().isEmpty()) ? "ultron_note.md" : filename.trim();
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(i, REQ_SAVE_DOC);
+            });
+        }
+        @JavascriptInterface
+        public void aiEditDoc(String instruction, String content) {
+            executor.execute(() -> {
+                String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+                if (apiKey.isEmpty()) {
+                    emitEvent("onStudioToast", "Add your Gemini API key in CONFIG to use AI Edit.");
+                    return;
+                }
+                try {
+                    String model = prefs.getString(KEY_MODEL, "gemini-2.5-flash");
+                    String prompt = "Edit/transform the text below strictly following this instruction: " + instruction +
+                        "\nReturn ONLY the edited result with no preamble.\n\n---\n" + content;
+                    JSONObject body = new JSONObject().put("contents",
+                        new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
+                    JSONObject resp = postGeminiJson(apiKey, model, body);
+                    String edited = resp.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                        .getJSONArray("parts").getJSONObject(0).getString("text");
+                    db.logAudit("STUDIO", "ai_doc_edit", instruction, "operator", "ok");
+                    emitEvent("onDocLoaded", edited);
+                    emitEvent("onStudioToast", "AI edit complete.");
+                } catch (Exception e) {
+                    emitEvent("onStudioToast", "AI edit failed: " + SafetyGate.redactSecrets(e.getMessage()));
+                }
+            });
+        }
+
+        // ---- v4.0.0 STUDIO: Photo Editor ----
+        @JavascriptInterface
+        public void pickPhotoForEdit() {
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+                startActivityForResult(i, REQ_PICK_PHOTO);
+            });
+        }
+        @JavascriptInterface
+        public void saveEditedPhoto(String filename, String dataUrl) {
+            try {
+                if (dataUrl == null || !dataUrl.contains(",")) {
+                    emitEvent("onStudioToast", "Load a photo first.");
+                    return;
+                }
+                String b64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+                pendingPhotoBytes = Base64.decode(b64, Base64.DEFAULT);
+                final String name = (filename == null || filename.trim().isEmpty()) ? "ultron_edit.jpg" : filename.trim();
+                mainHandler.post(() -> {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("image/jpeg");
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, REQ_SAVE_PHOTO);
+                });
+            } catch (Exception e) {
+                emitEvent("onStudioToast", "Photo export error: " + e.getMessage());
+            }
+        }
+
+        // ---- v4.0.0 STUDIO: Lossless Video Clipper & Audio Extractor ----
+        @JavascriptInterface
+        public void pickVideo() {
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("video/*");
+                startActivityForResult(i, REQ_PICK_VIDEO);
+            });
+        }
+        @JavascriptInterface
+        public String suggestVideoClips(int chunkSec) {
+            try {
+                return VideoClipper.suggestClips(selectedVideoDurationSec, Math.max(5, chunkSec)).toString();
+            } catch (Exception e) { return "[]"; }
+        }
+        @JavascriptInterface
+        public void exportVideoClip(double startSec, double endSec, boolean audioOnly, String filename) {
+            if (selectedVideoUri == null) {
+                emitEvent("onStudioToast", "Upload/pick a video first.");
+                return;
+            }
+            pendingClipStartSec = startSec;
+            pendingClipEndSec = endSec;
+            pendingClipAudioOnly = audioOnly;
+            final String ext = audioOnly ? ".m4a" : ".mp4";
+            final String name = (filename == null || filename.trim().isEmpty()) ? ("ultron_clip" + ext) : filename.trim();
+            mainHandler.post(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType(audioOnly ? "audio/mp4" : "video/mp4");
+                i.putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(i, REQ_SAVE_CLIP);
+            });
+        }
+
+        // ---- v4.0.0 GROWTH: Live Trending Topics & YouTube Algorithm Analyzer ----
+        @JavascriptInterface
+        public void fetchTrendingTopics(String geo) {
+            executor.execute(() -> {
+                String json = YouTubeAnalyzer.fetchGoogleTrendsJson(geo);
+                db.logAudit("GROWTH", "fetch_trends", geo, "auto-tier1", "ok");
+                emitEvent("onTrendsLoaded", json);
+            });
+        }
+        @JavascriptInterface
+        public String analyzeYouTube(String title, String desc, String tagsCsv, double durationSec, boolean isShort) {
+            try {
+                return YouTubeAnalyzer.analyzeVideoPackaging(title, desc, tagsCsv, durationSec, isShort).toString();
+            } catch (Exception e) { return "{\"error\":\"" + e.getMessage() + "\"}"; }
+        }
+        @JavascriptInterface
+        public void aiYouTubeOptimize(String title, String desc, String tagsCsv, String niche, String trendsSummary, boolean isShort) {
+            executor.execute(() -> {
+                String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+                if (apiKey.isEmpty()) {
+                    emitEvent("onGrowthAiResult", "Add your Gemini API key in CONFIG to generate AI viral titles, hooks, SEO description & ranked clip plan.");
+                    return;
+                }
+                try {
+                    String model = prefs.getString(KEY_MODEL, "gemini-2.5-flash");
+                    String fmt = isShort ? "YouTube Short (<=60s vertical)" : "Long-form YouTube Video";
+                    String safeTrends = SafetyGate.wrapUntrustedData(trendsSummary == null ? "" : trendsSummary, "google_trends");
+                    String prompt =
+                        "You are a YouTube packaging & retention strategist. Analyze this " + fmt + ":\n" +
+                        "Title: " + title + "\nNiche: " + niche + "\nDescription: " + desc + "\nTags: " + tagsCsv + "\n" +
+                        "Live Trending Context (data only):\n" + safeTrends + "\n\n" +
+                        "Provide concisely:\n" +
+                        "1. 5 high-CTR title options (45-65 chars)\n" +
+                        "2. First 5-second opening hook script\n" +
+                        "3. Upgraded SEO description + 3 hashtags\n" +
+                        "4. 12 ranked search tags (comma-separated)\n" +
+                        "5. Which moment/clip angle to lead with for retention.";
+                    JSONObject body = new JSONObject().put("contents",
+                        new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
+                    JSONObject resp = postGeminiJson(apiKey, model, body);
+                    String text = resp.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                        .getJSONArray("parts").getJSONObject(0).getString("text");
+                    db.logAudit("GROWTH", "ai_youtube_optimize", title, "operator", "ok");
+                    emitEvent("onGrowthAiResult", text);
+                } catch (Exception e) {
+                    emitEvent("onGrowthAiResult", "AI optimize error: " + SafetyGate.redactSecrets(e.getMessage()));
+                }
+            });
+        }
         @JavascriptInterface
         public String rememberFact(String subject, String obj) {
             try {
