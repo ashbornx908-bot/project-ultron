@@ -13,10 +13,11 @@ import org.json.JSONObject;
  * - memories (id, content, category, importance, created_at)
  * - facts (subject, relation, object, updated_at)
  * - audit_log (append-only via SQLite triggers)
+ * - reminders (persistent automation queue, v2.0.0)
  */
 public class UltronDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "ultron_local.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public UltronDbHelper(Context ctx) {
         super(ctx, DB_NAME, null, DB_VERSION);
@@ -50,7 +51,6 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             "status TEXT NOT NULL, " +
             "created_at REAL NOT NULL)"
         );
-        // Append-only enforcement on audit_log (Part 5 & 7)
         db.execSQL(
             "CREATE TRIGGER IF NOT EXISTS prevent_audit_update " +
             "BEFORE UPDATE ON audit_log BEGIN " +
@@ -61,11 +61,25 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             "BEFORE DELETE ON audit_log BEGIN " +
             "SELECT RAISE(ABORT, 'audit_log is append-only'); END"
         );
+        createRemindersTable(db);
+    }
+
+    private void createRemindersTable(SQLiteDatabase db) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS reminders (" +
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+            "text TEXT NOT NULL, " +
+            "due_at_ms INTEGER NOT NULL, " +
+            "fired INTEGER DEFAULT 0, " +
+            "created_at_ms INTEGER NOT NULL)"
+        );
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
-        // Preserve existing user memories on schema upgrade
+        if (oldV < 2) {
+            createRemindersTable(db);
+        }
     }
 
     public long addMemory(String content, String category, double importance) {
@@ -108,8 +122,70 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         }
     }
 
-    public int forgetFact(String subject) {
-        return getWritableDatabase().delete("facts", "subject=?", new String[]{subject.trim().toLowerCase()});
+    public long addReminder(String text, long dueAtMs) {
+        if (SafetyGate.containsSecret(text)) {
+            throw new IllegalArgumentException("Refusing to store secret in reminder.");
+        }
+        ContentValues cv = new ContentValues();
+        cv.put("text", SafetyGate.redactSecrets(text.trim()));
+        cv.put("due_at_ms", dueAtMs);
+        cv.put("fired", 0);
+        cv.put("created_at_ms", System.currentTimeMillis());
+        return getWritableDatabase().insert("reminders", null, cv);
+    }
+
+    public boolean deleteReminder(long id) {
+        return getWritableDatabase().delete("reminders", "id=?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    public JSONArray popDueReminders() {
+        long now = System.currentTimeMillis();
+        JSONArray due = new JSONArray();
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor c = db.rawQuery(
+            "SELECT id, text, due_at_ms FROM reminders WHERE fired=0 AND due_at_ms <= ? ORDER BY due_at_ms ASC",
+            new String[]{String.valueOf(now)}
+        );
+        try {
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                JSONObject o = new JSONObject();
+                o.put("id", id);
+                o.put("text", c.getString(1));
+                o.put("due_at_ms", c.getLong(2));
+                due.put(o);
+
+                ContentValues cv = new ContentValues();
+                cv.put("fired", 1);
+                db.update("reminders", cv, "id=?", new String[]{String.valueOf(id)});
+            }
+        } catch (Exception ignored) {
+        } finally {
+            c.close();
+        }
+        return due;
+    }
+
+    public JSONArray listRemindersJson() {
+        JSONArray arr = new JSONArray();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, text, due_at_ms, fired FROM reminders ORDER BY fired ASC, due_at_ms ASC LIMIT 50",
+            null
+        );
+        try {
+            while (c.moveToNext()) {
+                JSONObject o = new JSONObject();
+                o.put("id", c.getLong(0));
+                o.put("text", c.getString(1));
+                o.put("due_at_ms", c.getLong(2));
+                o.put("fired", c.getInt(3) == 1);
+                arr.put(o);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            c.close();
+        }
+        return arr;
     }
 
     public JSONArray listMemoriesJson(int limit) {
@@ -126,28 +202,6 @@ public class UltronDbHelper extends SQLiteOpenHelper {
                 o.put("category", c.getString(2));
                 o.put("importance", c.getDouble(3));
                 o.put("created_at", c.getDouble(4));
-                arr.put(o);
-            }
-        } catch (Exception ignored) {
-        } finally {
-            c.close();
-        }
-        return arr;
-    }
-
-    public JSONArray listFactsJson(int limit) {
-        JSONArray arr = new JSONArray();
-        Cursor c = getReadableDatabase().rawQuery(
-            "SELECT subject, relation, object, updated_at FROM facts ORDER BY updated_at DESC LIMIT ?",
-            new String[]{String.valueOf(limit)}
-        );
-        try {
-            while (c.moveToNext()) {
-                JSONObject o = new JSONObject();
-                o.put("subject", c.getString(0));
-                o.put("relation", c.getString(1));
-                o.put("object", c.getString(2));
-                o.put("updated_at", c.getDouble(3));
                 arr.put(o);
             }
         } catch (Exception ignored) {
