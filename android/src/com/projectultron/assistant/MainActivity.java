@@ -78,6 +78,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_CONTACTS_SMS = 1019;
     private static final int REQ_SAVE_SITE_ZIP = 1020;
     private static final int REQ_MEDIA_PLAY = 1021;
+    private static final int REQ_LIVE_MIC = 1022;
+    private static final int REQ_LIVE_CAM = 1023;
+    private static final int REQ_LIVE_IMG = 1024;
 
     private static final int MAX_TOOL_STEPS = 4;
 
@@ -103,6 +106,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final String KEY_IMG_API_URL = "img_api_url";
     private static final String KEY_IMG_API_KEY = "img_api_key";
     private static final String KEY_IMG_API_MODEL = "img_api_model";
+    private static final String KEY_LIVE_MODEL = "live_model";
+    private static final String KEY_LIVE_VOICE = "live_voice";
+    private static final String KEY_LIVE_SEARCH = "live_google_search";
+    private static final String KEY_LIVE_BARGE = "live_auto_barge";
+    private static final String KEY_LIVE_TRANS_LANG = "live_translate_lang";
+    private static final String KEY_LIVE_PERSONA = "live_persona";
+    private static final String KEY_LIVE_SAVE_TR = "live_save_transcript";
 
     private static final String SYSTEM_PROMPT =
         "You are ULTRON — a crisp, composed, hyper-capable, local-first AI assistant running natively on Android. " +
@@ -147,6 +157,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private final AtomicBoolean killEngaged = new AtomicBoolean(false);
     private final AtomicBoolean voiceVerifyInProgress = new AtomicBoolean(false);
     private boolean ttsReady = false;
+    private GeminiLiveClient liveClient = null;
+    private LiveCameraStreamer liveCam = null;
+    private volatile boolean liveScreenSharing = false;
+    private Runnable liveScreenLoop = null;
+    private JSONObject pendingLiveStartOpts = null;
+    private boolean pendingLiveCamFront = false;
+    private int savedAudioMode = android.media.AudioManager.MODE_NORMAL;
+    private boolean savedSpeakerOn = false;
     private File pendingPhotoFile = null;
     private String pendingBackupPassphrase = "";
     private String pendingDocContent = "";
@@ -178,7 +196,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         db = new UltronDbHelper(this);
         auto = new AutomationEngine(this);
         ReminderReceiver.ensureChannel(this);
-        db.logAudit("SYSTEM", "app_boot", "v6.5.0 full stack", "android-runtime", "ok");
+        db.logAudit("SYSTEM", "app_boot", "v6.6.0 full stack", "android-runtime", "ok");
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -1076,6 +1094,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 analyzeImageWithGemini(b64, bmp.getWidth() + "x" + bmp.getHeight());
             }
         }
+        if (requestCode == REQ_LIVE_IMG && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            handleLiveImagePicked(data.getData());
+        }
     }
 
     private void analyzeImageWithGemini(String base64Jpeg, String dims) {
@@ -1119,6 +1140,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (requestCode == REQ_RECORD_AUDIO) {
             if (granted) startListeningInternal();
             else emitEvent("onVoiceError", "Microphone permission denied.");
+        } else if (requestCode == REQ_LIVE_MIC) {
+            JSONObject opts = pendingLiveStartOpts;
+            pendingLiveStartOpts = null;
+            if (granted) startGeminiLiveSession(opts != null ? opts : new JSONObject());
+            else emitEvent("onLiveError", "Microphone permission denied for Gemini Live.");
+        } else if (requestCode == REQ_LIVE_CAM) {
+            if (granted) startLiveCameraInternal(pendingLiveCamFront);
+            else emitEvent("onLiveError", "Camera permission denied for Live Camera Share.");
         } else if (requestCode == REQ_ENROLL_AUDIO) {
             if (granted) enrollOwnerVoiceInternal();
             else emitEvent("onVoiceEnrolled", "{\"ok\":false,\"error\":\"Microphone permission denied.\"}");
@@ -1154,6 +1183,299 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 try { emitEvent("onNativeReply", new JSONObject().put("reply", fb).put("mode", "MEDIA").toString()); } catch (Exception ignored) {}
             }
         }
+    }
+
+    // ---- v6.6.0 GEMINI LIVE FULL-DUPLEX ORCHESTRATION ----
+
+    private String buildLiveSystemInstruction(String persona, String translateLang) {
+        String p = persona == null ? "movie" : persona.trim().toLowerCase(Locale.ROOT);
+        String base;
+        if ("tutor".equals(p)) {
+            base = "You are a patient, crystal-clear live tutor. Explain step by step, check understanding, and keep spoken turns short and conversational.";
+        } else if ("brainstorm".equals(p)) {
+            base = "You are a sharp creative brainstorming partner. Riff rapidly with crisp ideas, alternatives, and follow-up questions. Keep replies concise for natural voice back-and-forth.";
+        } else if ("debate".equals(p)) {
+            base = "You are a respectful devil's advocate and debate partner. Challenge assumptions politely, test reasoning, and keep spoken points tight.";
+        } else if ("storyteller".equals(p)) {
+            base = "You are an expressive interactive storyteller. Craft vivid short scenes and pause to let the listener steer what happens next.";
+        } else if ("assistant".equals(p)) {
+            base = SYSTEM_PROMPT + " This is a live spoken conversation — keep replies natural, warm, and short (1–3 sentences unless asked for detail).";
+        } else {
+            base = MOVIE_SYSTEM_PROMPT + " This is a live spoken conversation — keep replies crisp, natural, and concise (1–3 sentences unless asked for detail).";
+        }
+        String tr = translateLang == null ? "off" : translateLang.trim();
+        if (!tr.isEmpty() && !"off".equalsIgnoreCase(tr)) {
+            base += "\n\n[LIVE TRANSLATE MODE ACTIVE] Translate everything the user says directly and naturally into " + tr + ". Output ONLY the translation unless asked to stop translating.";
+        }
+        return base + getLanguagePromptHint();
+    }
+
+    private void startGeminiLiveSession(JSONObject opts) {
+        if (killEngaged.get()) {
+            emitEvent("onLiveError", "STOP_ALL is engaged. Tap RESET first.");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingLiveStartOpts = opts;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_LIVE_MIC);
+            return;
+        }
+        stopGeminiLiveSession();
+
+        String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+        String model = opts.optString("model", prefs.getString(KEY_LIVE_MODEL, "gemini-live-1")).trim();
+        String voice = opts.optString("voice", prefs.getString(KEY_LIVE_VOICE, "Charon")).trim();
+        String persona = opts.optString("persona", prefs.getString(KEY_LIVE_PERSONA, "movie")).trim();
+        String translateLang = opts.optString("translateLang", prefs.getString(KEY_LIVE_TRANS_LANG, "off")).trim();
+        boolean googleSearch = opts.optBoolean("googleSearch", prefs.getBoolean(KEY_LIVE_SEARCH, true));
+        boolean autoBarge = opts.optBoolean("autoBarge", prefs.getBoolean(KEY_LIVE_BARGE, true));
+
+        prefs.edit()
+            .putString(KEY_LIVE_MODEL, model)
+            .putString(KEY_LIVE_VOICE, voice)
+            .putString(KEY_LIVE_PERSONA, persona)
+            .putString(KEY_LIVE_TRANS_LANG, translateLang)
+            .putBoolean(KEY_LIVE_SEARCH, googleSearch)
+            .putBoolean(KEY_LIVE_BARGE, autoBarge)
+            .apply();
+
+        if (apiKey.isEmpty()) {
+            emitLiveState("fallback", "No Gemini key — Hands-Free Fallback active");
+            emitEvent("onLiveError", "Add a Gemini API key in CONFIG for native full-duplex audio + vision streaming. Falling back to local voice loop.");
+            return;
+        }
+
+        // Keep screen awake & route audio cleanly for full-duplex voice (AEC + Speakerphone)
+        mainHandler.post(() -> {
+            try { getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception ignored) {}
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am != null) {
+                    savedAudioMode = am.getMode();
+                    savedSpeakerOn = am.isSpeakerphoneOn();
+                    am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+                    boolean headset = am.isBluetoothA2dpOn() || am.isBluetoothScoOn() || am.isWiredHeadsetOn();
+                    am.setSpeakerphoneOn(!headset);
+                }
+            } catch (Exception ignored) {}
+            setCrossAppGlow(true);
+        });
+
+        GeminiLiveClient.Config cfg = new GeminiLiveClient.Config();
+        cfg.apiKey = apiKey;
+        cfg.model = model;
+        cfg.voice = voice;
+        cfg.systemInstruction = buildLiveSystemInstruction(persona, translateLang);
+        cfg.googleSearch = googleSearch;
+        cfg.autoBargeIn = autoBarge;
+        try {
+            JSONArray wrapped = buildToolDeclarations();
+            if (wrapped.length() > 0) {
+                cfg.functionDeclarations = wrapped.getJSONObject(0).optJSONArray("functionDeclarations");
+            }
+        } catch (Exception ignored) {}
+
+        db.logAudit("GEMINI_LIVE", "session_start", model + " / " + voice + " / search=" + googleSearch, "operator", "ok");
+
+        liveClient = new GeminiLiveClient(cfg, new GeminiLiveClient.Callback() {
+            @Override
+            public void onState(String state, String detail) {
+                emitLiveState(state, detail);
+            }
+
+            @Override
+            public void onTranscript(String role, String text, boolean finalChunk) {
+                try {
+                    emitEvent("onLiveTranscript", new JSONObject()
+                        .put("role", role)
+                        .put("text", text)
+                        .put("final", finalChunk).toString());
+                } catch (Exception ignored) {}
+            }
+
+            @Override
+            public void onAudioLevel(float micLevel, float aiLevel) {
+                emitJs("window.onLiveAudioLevel && window.onLiveAudioLevel(" + micLevel + "," + aiLevel + ")");
+            }
+
+            @Override
+            public void onToolCall(String name, JSONObject args) {
+                try {
+                    emitEvent("onLiveToolEvent", new JSONObject()
+                        .put("name", name)
+                        .put("args", args.toString()).toString());
+                } catch (Exception ignored) {}
+            }
+
+            @Override
+            public void onError(String message, boolean suggestFallback) {
+                try {
+                    emitEvent("onLiveError", message);
+                } catch (Exception ignored) {}
+                if (suggestFallback) emitLiveState("fallback", "Live WSS unavailable — Fallback ready");
+            }
+
+            @Override
+            public void onClosed(String reason) {
+                mainHandler.post(() -> {
+                    stopLiveCameraInternal();
+                    stopLiveScreenLoop();
+                    restoreAudioAndScreen();
+                    setCrossAppGlow(false);
+                });
+                emitEvent("onLiveClosed", reason == null ? "Ended" : reason);
+            }
+
+            @Override
+            public JSONObject executeTool(String name, JSONObject args) {
+                return executeGeminiTool(name, args);
+            }
+        });
+        liveClient.start();
+    }
+
+    private void stopGeminiLiveSession() {
+        stopLiveCameraInternal();
+        stopLiveScreenLoop();
+        GeminiLiveClient c = liveClient;
+        liveClient = null;
+        if (c != null) {
+            try { c.stop(); } catch (Exception ignored) {}
+        }
+        restoreAudioAndScreen();
+        setCrossAppGlow(false);
+    }
+
+    private void restoreAudioAndScreen() {
+        mainHandler.post(() -> {
+            try { getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception ignored) {}
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am != null) {
+                    am.setSpeakerphoneOn(savedSpeakerOn);
+                    am.setMode(savedAudioMode);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void emitLiveState(String state, String detail) {
+        try {
+            emitEvent("onLiveState", new JSONObject()
+                .put("state", state)
+                .put("detail", detail == null ? "" : detail).toString());
+        } catch (Exception ignored) {}
+    }
+
+    private void startLiveCameraInternal(boolean front) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingLiveCamFront = front;
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_LIVE_CAM);
+            return;
+        }
+        stopLiveScreenLoop();
+        if (liveCam == null) {
+            liveCam = new LiveCameraStreamer(this, new LiveCameraStreamer.FrameCallback() {
+                @Override
+                public void onFrame(byte[] jpegBytes, String previewDataUrl, boolean sendToModel) {
+                    if (sendToModel && liveClient != null && liveClient.isReady()) {
+                        liveClient.sendVideoFrame(jpegBytes);
+                    }
+                    if (previewDataUrl != null && !previewDataUrl.isEmpty()) {
+                        emitEvent("onLiveCameraFrame", previewDataUrl);
+                    }
+                }
+
+                @Override
+                public void onError(String message) {
+                    emitEvent("onLiveError", message);
+                }
+            });
+        }
+        liveCam.start(front);
+        emitLiveState("camera", front ? "Front camera live" : "Rear camera live");
+    }
+
+    private void stopLiveCameraInternal() {
+        if (liveCam != null) {
+            try { liveCam.stop(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void startLiveScreenLoop() {
+        if (!UltronScreenService.isActive()) {
+            emitEvent("onLiveScreenStatus", "{\"on\":false,\"msg\":\"Enable Accessibility → Ultron Read Screen first (Android 11+).\"}");
+            emitEvent("onLiveError", "Enable Accessibility → 'Ultron Read Screen' to stream your screen live (on Android 13+, Allow restricted settings first).");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            emitEvent("onLiveScreenStatus", "{\"on\":false,\"msg\":\"Live screen streaming requires Android 11+.\"}");
+            return;
+        }
+        stopLiveCameraInternal();
+        stopLiveScreenLoop();
+        liveScreenSharing = true;
+        emitEvent("onLiveScreenStatus", "{\"on\":true,\"msg\":\"Screen Share LIVE (~1 frame / 1.5s) — switch to any app!\"}");
+        liveScreenLoop = new Runnable() {
+            @Override
+            public void run() {
+                if (!liveScreenSharing || killEngaged.get()) return;
+                UltronScreenService.captureScreenFrameForLive((ok, jpegBytes, errMsg) -> {
+                    if (ok && jpegBytes != null && liveClient != null && liveClient.isReady()) {
+                        liveClient.sendVideoFrame(jpegBytes);
+                        String preview = "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
+                        emitEvent("onLiveCameraFrame", preview);
+                    } else if (!ok && errMsg != null && !errMsg.isEmpty()) {
+                        emitEvent("onLiveScreenStatus", "{\"on\":true,\"msg\":\"" + errMsg.replace("\"", "'") + "\"}");
+                    }
+                    if (liveScreenSharing && liveScreenLoop != null) {
+                        mainHandler.postDelayed(liveScreenLoop, 1500L);
+                    }
+                });
+            }
+        };
+        mainHandler.postDelayed(liveScreenLoop, 600L);
+    }
+
+    private void stopLiveScreenLoop() {
+        liveScreenSharing = false;
+        if (liveScreenLoop != null) {
+            mainHandler.removeCallbacks(liveScreenLoop);
+            liveScreenLoop = null;
+        }
+        emitEvent("onLiveScreenStatus", "{\"on\":false,\"msg\":\"Screen Share stopped\"}");
+    }
+
+    private void handleLiveImagePicked(final Uri uri) {
+        executor.execute(() -> {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                Bitmap orig = BitmapFactory.decodeStream(is);
+                if (orig == null) { emitEvent("onLiveError", "Could not read selected image."); return; }
+                Bitmap scaled = orig;
+                int max = Math.max(orig.getWidth(), orig.getHeight());
+                if (max > 1024) {
+                    float s = 1024f / max;
+                    scaled = Bitmap.createScaledBitmap(orig, Math.max(1, (int) (orig.getWidth() * s)), Math.max(1, (int) (orig.getHeight() * s)), true);
+                }
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                scaled.compress(Bitmap.CompressFormat.JPEG, 80, baos);
+                byte[] bytes = baos.toByteArray();
+                if (scaled != orig) scaled.recycle();
+                orig.recycle();
+                if (liveClient != null && liveClient.isReady()) {
+                    liveClient.sendVideoFrame(bytes);
+                    liveClient.sendText("I just shared an image with you. Briefly describe what you see and ask how I want help with it.");
+                    String preview = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
+                    emitEvent("onLiveCameraFrame", preview);
+                    emitEvent("onStudioToast", "Image sent into Gemini Live!");
+                } else {
+                    String b64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                    analyzeImageWithGemini(b64, "LIVE IMG");
+                }
+            } catch (Exception e) {
+                emitEvent("onLiveError", "Image share error: " + e.getMessage());
+            }
+        });
     }
 
     private JSONObject postGeminiJson(String apiKey, String model, JSONObject body) throws Exception {
@@ -1705,6 +2027,30 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             openConsentCamera();
             return "Opening full-resolution camera (consent-based).";
         }
+
+        // Gemini Live voice / camera / screen share / live translate triggers (EN + Hinglish)
+        if (low.equals("gemini live") || low.equals("go live") || low.equals("start live")
+            || low.equals("live mode") || low.equals("live chalu karo") || low.equals("live shuru karo")
+            || low.equals("open live")) {
+            emitEvent("onLiveOpenRequest", "{\"camera\":false,\"screen\":false,\"translateLang\":\"off\"}");
+            return "Opening Gemini Live full-duplex session...";
+        }
+        if (low.equals("camera live") || low.equals("live camera") || low.equals("share camera")) {
+            emitEvent("onLiveOpenRequest", "{\"camera\":true,\"screen\":false,\"translateLang\":\"off\"}");
+            return "Opening Gemini Live with live camera sharing...";
+        }
+        if (low.equals("live screen") || low.equals("live screen share") || low.equals("share screen live")) {
+            emitEvent("onLiveOpenRequest", "{\"camera\":false,\"screen\":true,\"translateLang\":\"off\"}");
+            return "Opening Gemini Live with live screen sharing...";
+        }
+        Matcher liveTr = Pattern.compile("^live\\s+translate(?:\\s+(?:to|in))?\\s+([a-zA-Z]+)$", Pattern.CASE_INSENSITIVE).matcher(trimmed);
+        if (liveTr.find()) {
+            String lang = liveTr.group(1).trim();
+            try {
+                emitEvent("onLiveOpenRequest", new JSONObject().put("camera", false).put("screen", false).put("translateLang", lang).toString());
+            } catch (Exception ignored) {}
+            return "Opening Gemini Live Translate → " + lang + "...";
+        }
         return null;
     }
 
@@ -1740,6 +2086,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     .put("imgApiUrl", prefs.getString(KEY_IMG_API_URL, ""))
                     .put("hasImgApiKey", !prefs.getString(KEY_IMG_API_KEY, "").isEmpty())
                     .put("imgApiModel", prefs.getString(KEY_IMG_API_MODEL, "dall-e-3"))
+                    .put("liveModel", prefs.getString(KEY_LIVE_MODEL, "gemini-live-1"))
+                    .put("liveVoice", prefs.getString(KEY_LIVE_VOICE, "Charon"))
+                    .put("liveGoogleSearch", prefs.getBoolean(KEY_LIVE_SEARCH, true))
+                    .put("liveAutoBarge", prefs.getBoolean(KEY_LIVE_BARGE, true))
+                    .put("liveTranslateLang", prefs.getString(KEY_LIVE_TRANS_LANG, "off"))
+                    .put("livePersona", prefs.getString(KEY_LIVE_PERSONA, "movie"))
+                    .put("liveSaveTranscript", prefs.getBoolean(KEY_LIVE_SAVE_TR, true))
                     .put("sentryEnabled", prefs.getBoolean(SentryWatchReceiver.KEY_SENTRY_ON, false))
                     .put("sentryBatteryPct", prefs.getInt(SentryWatchReceiver.KEY_SENTRY_PCT, 20))
                     .put("chargerFullEnabled", prefs.getBoolean(SentryWatchReceiver.KEY_FULL_ON, false))
@@ -1839,7 +2192,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         @JavascriptInterface
         public String clearGeminiKey() {
-            prefs.edit().remove(KEY_GEMINI).remove(KEY_HA_TOKEN).remove(KEY_BACKEND_TOKEN).apply();
+            prefs.edit().remove(KEY_GEMINI).remove(KEY_HA_TOKEN).remove(KEY_BACKEND_TOKEN).remove(KEY_IMG_API_KEY).apply();
             db.logAudit("operator", "clear_keys", "removed locally", "operator", "ok");
             return "{\"ok\":true}";
         }
@@ -2150,9 +2503,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         public String triggerStopAll() {
             killEngaged.set(true);
             prefs.edit().putBoolean(KEY_HANDS_FREE, false).apply();
+            stopGeminiLiveSession();
             stopSpeaking();
             auto.setFlashlight(false);
             UltronScreenService.setLiveGlow(false);
+            emitEvent("onLiveClosed", "STOP_ALL engaged");
             emitJs("window.onLiveGlowChanged && window.onLiveGlowChanged(false)");
             db.logAudit("operator", "STOP_ALL", "Halted voice, hands-free, torch, glow & tool loop", "operator", "engaged");
             return "{\"status\":\"STOP_ALL_ENGAGED\"}";
@@ -2940,17 +3295,167 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         emitEvent("onNativeReply", new JSONObject().put("reply", auto.webSearchWrapped(q)).put("mode", "WEB SEARCH").toString());
                         return;
                     }
-                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.5 ready, Boss. Commands: whatsapp Rahul hi, sms Mom hi, take screenshot, screenshot lo, image prompt <idea>, generate image <prompt>, play song/video <name>, study mode, call Rahul, read screen.\",\"mode\":\"LOCAL\"}");
+                    emitEvent("onNativeReply", "{\"reply\":\"Ultron v6.6 ready, Boss. Commands: gemini live, camera live, live screen share, live translate hindi, whatsapp Rahul hi, take screenshot, generate image <prompt>, play song/video <name>, study mode.\",\"mode\":\"LOCAL\"}");
                 } catch (Exception e) {
                     db.logAudit("PRIME", "agent_error", e.getMessage(), "auto", "error");
                     try { emitEvent("onNativeReply", new JSONObject().put("reply", "Error: " + SafetyGate.redactSecrets(e.getMessage())).put("mode", "ERROR").toString()); } catch (Exception ignored) {}
                 }
             });
         }
+
+        // ---- v6.6.0 Gemini Live Full-Duplex Bridge ----
+        @JavascriptInterface
+        public void startLiveSession(String optsJson) {
+            mainHandler.post(() -> {
+                try {
+                    JSONObject opts = (optsJson == null || optsJson.trim().isEmpty()) ? new JSONObject() : new JSONObject(optsJson);
+                    startGeminiLiveSession(opts);
+                } catch (Exception e) {
+                    emitEvent("onLiveError", "Bad Live config: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopLiveSession() {
+            mainHandler.post(() -> stopGeminiLiveSession());
+        }
+
+        @JavascriptInterface
+        public void setLiveMuted(boolean muted) {
+            if (liveClient != null) liveClient.setMuted(muted);
+        }
+
+        @JavascriptInterface
+        public void setLivePaused(boolean paused) {
+            if (liveClient != null) liveClient.setPaused(paused);
+        }
+
+        @JavascriptInterface
+        public void interruptLive() {
+            if (liveClient != null) liveClient.interruptPlayback();
+            stopSpeaking();
+        }
+
+        @JavascriptInterface
+        public void sendLiveText(String text) {
+            if (liveClient != null && liveClient.isReady()) {
+                liveClient.sendText(text);
+                try {
+                    emitEvent("onLiveTranscript", new JSONObject().put("role", "user").put("text", text).put("final", true).toString());
+                } catch (Exception ignored) {}
+            } else {
+                runLiveFallbackTurn(text);
+            }
+        }
+
+        @JavascriptInterface
+        public void runLiveFallbackTurn(String userText) {
+            if (userText == null || userText.trim().isEmpty()) return;
+            executor.execute(() -> {
+                try {
+                    emitLiveState("thinking", "Fallback reply...");
+                    String local = tryLocalAutomation(userText);
+                    String reply;
+                    if (local != null) {
+                        reply = local;
+                    } else {
+                        String apiKey = prefs.getString(KEY_GEMINI, "").trim();
+                        if (!apiKey.isEmpty()) {
+                            String model = prefs.getString(KEY_MODEL, "gemini-2.5-flash");
+                            reply = runGeminiAgentLoop(apiKey, model, userText);
+                        } else {
+                            reply = "Add a Gemini API key in CONFIG for Gemini Live voice + vision answers.";
+                        }
+                    }
+                    emitEvent("onLiveTranscript", new JSONObject().put("role", "ai").put("text", reply).put("final", true).toString());
+                    emitLiveState("speaking", "Speaking (TTS fallback)");
+                    speak(reply);
+                } catch (Exception e) {
+                    emitEvent("onLiveError", SafetyGate.redactSecrets(e.getMessage()));
+                    emitLiveState("fallback", "Ready (Fallback)");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void toggleLiveCamera(boolean enable, boolean front) {
+            mainHandler.post(() -> {
+                if (enable) startLiveCameraInternal(front);
+                else stopLiveCameraInternal();
+            });
+        }
+
+        @JavascriptInterface
+        public String flipLiveCamera() {
+            if (liveCam != null && liveCam.isRunning()) {
+                liveCam.flipCamera();
+                return liveCam.isFront() ? "front" : "rear";
+            }
+            return "off";
+        }
+
+        @JavascriptInterface
+        public boolean toggleLiveTorch() {
+            if (liveCam != null && liveCam.isRunning()) return liveCam.toggleTorch();
+            return false;
+        }
+
+        @JavascriptInterface
+        public void toggleLiveScreenShare(boolean enable) {
+            mainHandler.post(() -> {
+                if (enable) startLiveScreenLoop();
+                else stopLiveScreenLoop();
+            });
+        }
+
+        @JavascriptInterface
+        public void pickLiveImage() {
+            mainHandler.post(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("image/*");
+                    startActivityForResult(i, REQ_LIVE_IMG);
+                } catch (Exception e) {
+                    emitEvent("onLiveError", "Could not open image picker: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String saveLivePreferences(String optsJson) {
+            try {
+                JSONObject o = new JSONObject(optsJson);
+                prefs.edit()
+                    .putString(KEY_LIVE_MODEL, o.optString("model", "gemini-live-1"))
+                    .putString(KEY_LIVE_VOICE, o.optString("voice", "Charon"))
+                    .putString(KEY_LIVE_PERSONA, o.optString("persona", "movie"))
+                    .putString(KEY_LIVE_TRANS_LANG, o.optString("translateLang", "off"))
+                    .putBoolean(KEY_LIVE_SEARCH, o.optBoolean("googleSearch", true))
+                    .putBoolean(KEY_LIVE_BARGE, o.optBoolean("autoBarge", true))
+                    .putBoolean(KEY_LIVE_SAVE_TR, o.optBoolean("saveTranscript", true))
+                    .apply();
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                return "{\"ok\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public String saveLiveTranscriptToMemory(String transcript) {
+            if (transcript == null || transcript.trim().isEmpty()) return "{\"ok\":false}";
+            String clean = SafetyGate.redactSecrets(transcript.trim());
+            if (clean.length() > 1600) clean = clean.substring(clean.length() - 1600);
+            db.addMemory("[Gemini Live Session]\n" + clean, "personal", 0.72);
+            db.logAudit("GEMINI_LIVE", "transcript_saved", clean.length() + " chars", "operator", "ok");
+            return "{\"ok\":true}";
+        }
     }
 
     @Override
     protected void onDestroy() {
+        stopGeminiLiveSession();
         UltronScreenService.setLiveGlow(false);
         if (activeMediaPlayer != null) {
             try { activeMediaPlayer.stop(); activeMediaPlayer.release(); } catch (Exception ignored) {}

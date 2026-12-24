@@ -220,6 +220,83 @@ public class UltronScreenService extends AccessibilityService {
         return "memory preview only";
     }
 
+    public interface LiveFrameCallback {
+        void onFrame(boolean ok, byte[] jpegBytes, String errorMsg);
+    }
+
+    /**
+     * Captures a single compact in-memory JPEG frame (max 640px) for Gemini Live Screen Share.
+     * Does NOT save files to Gallery. Briefly hides the Neon Red glow (90ms) so it doesn't
+     * obscure the shared frame, then immediately restores it.
+     */
+    public static void captureScreenFrameForLive(final LiveFrameCallback cb) {
+        final UltronScreenService svc = instance;
+        if (svc == null) {
+            if (cb != null) cb.onFrame(false, null, "Accessibility service 'Ultron Read Screen' is OFF.");
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            if (cb != null) cb.onFrame(false, null, "Live screen streaming requires Android 11+ (API 30+).");
+            return;
+        }
+        final boolean wasGlow = svc.glowAttached;
+        svc.handler.post(() -> {
+            if (wasGlow) svc.hideGlow();
+            svc.handler.postDelayed(() -> {
+                try {
+                    svc.takeScreenshot(
+                        android.view.Display.DEFAULT_DISPLAY,
+                        svc.getMainExecutor(),
+                        new AccessibilityService.TakeScreenshotCallback() {
+                            @Override
+                            public void onSuccess(AccessibilityService.ScreenshotResult result) {
+                                android.hardware.HardwareBuffer hb = result.getHardwareBuffer();
+                                try {
+                                    android.graphics.Bitmap hwBmp = android.graphics.Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                                    if (hwBmp == null) {
+                                        if (cb != null) cb.onFrame(false, null, "No frame buffer.");
+                                        return;
+                                    }
+                                    android.graphics.Bitmap bmp = hwBmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                                    hwBmp.recycle();
+                                    if (bmp == null) {
+                                        if (cb != null) cb.onFrame(false, null, "Bitmap copy failed.");
+                                        return;
+                                    }
+                                    int w = bmp.getWidth(), h = bmp.getHeight();
+                                    android.graphics.Bitmap scaled = bmp;
+                                    if (Math.max(w, h) > 640) {
+                                        float s = 640f / Math.max(w, h);
+                                        scaled = android.graphics.Bitmap.createScaledBitmap(bmp, Math.max(1, (int) (w * s)), Math.max(1, (int) (h * s)), true);
+                                    }
+                                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 65, baos);
+                                    if (scaled != bmp) scaled.recycle();
+                                    bmp.recycle();
+                                    if (cb != null) cb.onFrame(true, baos.toByteArray(), "");
+                                } catch (Exception e) {
+                                    if (cb != null) cb.onFrame(false, null, e.getMessage());
+                                } finally {
+                                    try { hb.close(); } catch (Exception ignored) {}
+                                    if (wasGlow) svc.handler.post(() -> svc.showGlow());
+                                }
+                            }
+
+                            @Override
+                            public void onFailure(int errorCode) {
+                                if (wasGlow) svc.handler.post(() -> svc.showGlow());
+                                if (cb != null) cb.onFrame(false, null, "Screen frame blocked (code " + errorCode + ").");
+                            }
+                        }
+                    );
+                } catch (Exception e) {
+                    if (wasGlow) svc.showGlow();
+                    if (cb != null) cb.onFrame(false, null, e.getMessage());
+                }
+            }, 90);
+        });
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Project Ultron v6.5.0</title>
+<title>Project Ultron v6.6.0</title>
 <style>
   :root {
     --bg: #050811;
@@ -167,12 +167,182 @@
   nav { display: flex; border-top: 1px solid var(--border-dim); background: rgba(4,7,15,0.96); flex-shrink: 0; }
   nav button { flex: 1; background: transparent; border: none; border-top: 2px solid transparent; color: var(--muted); padding: 10px 2px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.9px; }
   nav button.active { color: var(--red-bright); border-top-color: var(--red); background: rgba(127,29,29,0.14); }
+
+  /* ---- v6.6.0 GEMINI LIVE FULL-SCREEN OVERLAY ---- */
+  .mini-btn.live-go { border-color: #ff2244; color: #fff; background: linear-gradient(135deg, #dc2626, #7f1d1d); font-weight: 700; box-shadow: 0 0 12px rgba(255,34,68,0.45); }
+  #liveMinPill {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 940;
+    display: none; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(15, 6, 10, 0.96); border: 1.5px solid #ff2244; color: #fecaca;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.9px; box-shadow: 0 0 18px rgba(255,34,68,0.45);
+  }
+  #liveMinPill.show { display: flex; }
+  #geminiLiveOverlay {
+    position: fixed; inset: 0; z-index: 960; display: none; flex-direction: column;
+    background: radial-gradient(circle at 50% 34%, #2a0710 0%, #060812 58%, #020308 100%);
+    padding: 12px 12px 16px; gap: 8px;
+    border: 2px solid rgba(255,34,68,0.55);
+    box-shadow: inset 0 0 38px rgba(255,24,56,0.35);
+  }
+  #geminiLiveOverlay.open { display: flex; }
+  .live-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0; }
+  .live-badge { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: #fecaca; min-width: 0; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff2244; box-shadow: 0 0 10px #ff2244; flex-shrink: 0; }
+  .live-top-btns { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
+  .live-icon-btn { background: rgba(30,41,59,0.75); color: #e2e8f0; border: 1px solid rgba(148,163,184,0.28); border-radius: 999px; padding: 5px 9px; font-family: var(--mono); font-size: 9px; font-weight: 700; }
+  .live-icon-btn.on { border-color: #ef4444; color: #fecaca; background: rgba(127,29,29,0.5); }
+  .live-stage { flex: 1; min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; border-radius: 14px; }
+  #liveOrbCanvas { width: 196px; height: 196px; }
+  .live-wave { display: flex; align-items: center; justify-content: center; gap: 4px; height: 28px; margin-top: 6px; }
+  .live-bar { width: 4px; height: 6px; border-radius: 999px; background: #ff4d6d; transition: height 0.08s linear; box-shadow: 0 0 6px rgba(255,34,68,0.65); }
+  #livePreviewWrap { display: none; position: relative; width: 100%; height: 100%; max-height: 310px; border-radius: 14px; overflow: hidden; border: 1.5px solid rgba(255,34,68,0.55); background: #02040a; }
+  #livePreviewImg { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .live-cam-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 5px; }
+  #liveToolPill { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,0.92); border: 1px solid #f59e0b; color: #fde68a; font-size: 9px; padding: 4px 10px; border-radius: 999px; display: none; white-space: nowrap; }
+  #liveCaptionsBox {
+    height: 112px; overflow-y: auto; background: rgba(2,6,18,0.68); border: 1px solid rgba(148,163,184,0.18);
+    border-radius: 10px; padding: 8px 10px; font-size: 11px; line-height: 1.42; flex-shrink: 0;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .live-cap-line { word-break: break-word; }
+  .live-cap-line b { font-size: 9px; letter-spacing: 0.9px; margin-right: 5px; }
+  .live-cap-user b { color: #93c5fd; }
+  .live-cap-ai b { color: #f87171; }
+  .live-dock { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; flex-shrink: 0; }
+  .dock-btn {
+    height: 46px; border-radius: 999px; border: 1px solid rgba(148,163,184,0.28);
+    background: rgba(15,23,42,0.88); color: #e2e8f0; font-family: var(--mono);
+    font-size: 9px; font-weight: 700; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center;
+  }
+  .dock-btn.on { border-color: #10b981; background: rgba(6,78,59,0.55); color: #a7f3d0; }
+  .dock-btn.warn { border-color: #f59e0b; background: rgba(120,53,15,0.55); color: #fde68a; }
+  .dock-btn.end { border-color: #ef4444; background: #dc2626; color: #fff; box-shadow: 0 0 14px rgba(220,38,38,0.55); }
+  #liveSettingsDrawer {
+    display: none; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto;
+    background: rgba(7,11,22,0.98); border: 1px solid rgba(239,68,68,0.45); border-radius: 12px; padding: 10px; flex-shrink: 0;
+  }
+  #liveSettingsDrawer.open { display: flex; }
 </style>
 </head>
 <body>
 
 <div id="liveBorderGlow"></div>
 <div id="toast" class="toast"></div>
+
+<div id="liveMinPill">
+  <span class="live-dot"></span>
+  <span id="liveMinText" onclick="restoreLiveOverlay()">LIVE · 00:00</span>
+  <button class="del-btn" style="border-color:#ef4444;color:#fecaca;" onclick="endGeminiLive()">END</button>
+</div>
+
+<div id="geminiLiveOverlay">
+  <div class="live-top">
+    <div class="live-badge">
+      <span class="live-dot"></span>
+      <span id="liveStateText">CONNECTING</span>
+      <span id="liveTimer" style="color:#94a3b8;font-weight:400;">00:00</span>
+    </div>
+    <div class="live-top-btns">
+      <button class="live-icon-btn on" id="liveCcBtn" onclick="toggleLiveCaptions()">CC</button>
+      <button class="live-icon-btn" onclick="minimizeLiveOverlay()">MIN</button>
+      <button class="live-icon-btn" onclick="toggleLiveDrawer()">⚙</button>
+    </div>
+  </div>
+  <div id="liveDetailLine" style="font-size:9px;color:#94a3b8;text-align:center;flex-shrink:0;">Full-duplex voice · camera · screen share · tools · grounding</div>
+
+  <div class="live-stage">
+    <canvas id="liveOrbCanvas" width="392" height="392"></canvas>
+    <div id="liveWave" class="live-wave">
+      <span class="live-bar"></span><span class="live-bar"></span><span class="live-bar"></span><span class="live-bar"></span>
+      <span class="live-bar"></span><span class="live-bar"></span><span class="live-bar"></span><span class="live-bar"></span>
+      <span class="live-bar"></span><span class="live-bar"></span><span class="live-bar"></span><span class="live-bar"></span>
+    </div>
+    <div id="livePreviewWrap">
+      <img id="livePreviewImg" alt="Live camera or screen stream">
+      <div class="live-cam-tools">
+        <button class="live-icon-btn" id="liveFlipBtn" onclick="liveFlipCam()">FLIP</button>
+        <button class="live-icon-btn" id="liveTorchBtn" onclick="liveToggleTorch()">TORCH</button>
+        <button class="live-icon-btn" onclick="stopLiveVision()">OFF</button>
+      </div>
+    </div>
+    <div id="liveToolPill"></div>
+  </div>
+
+  <div id="liveSettingsDrawer">
+    <div class="btn-row">
+      <div class="field" style="flex:1;margin:0;"><label>LIVE MODEL</label>
+        <select id="lvModel">
+          <option value="gemini-live-1">gemini-live-1 (GA)</option>
+          <option value="gemini-4-live">gemini-4-live</option>
+          <option value="gemini-3.8-live">gemini-3.8-live</option>
+          <option value="gemini-3.8-live-extended-thinking">3.8-live-thinking</option>
+        </select>
+      </div>
+      <div class="field" style="width:110px;margin:0;"><label>VOICE</label>
+        <select id="lvVoice">
+          <option value="Charon">Charon (Deep)</option>
+          <option value="Puck">Puck (Upbeat)</option>
+          <option value="Kore">Kore (Calm)</option>
+          <option value="Fenrir">Fenrir (Bold)</option>
+          <option value="Aoede">Aoede (Warm)</option>
+          <option value="Zephyr">Zephyr (Bright)</option>
+          <option value="Leda">Leda (Light)</option>
+          <option value="Orus">Orus (Firm)</option>
+        </select>
+      </div>
+    </div>
+    <div class="btn-row">
+      <div class="field" style="flex:1;margin:0;"><label>PERSONA</label>
+        <select id="lvPersona">
+          <option value="movie">Movie Ultron (PRIME)</option>
+          <option value="assistant">Helpful Assistant</option>
+          <option value="tutor">Live Tutor</option>
+          <option value="brainstorm">Brainstorm Partner</option>
+          <option value="debate">Debate / Devil's Adv</option>
+          <option value="storyteller">Storyteller</option>
+        </select>
+      </div>
+      <div class="field" style="flex:1;margin:0;"><label>LIVE TRANSLATE</label>
+        <select id="lvTranslate">
+          <option value="off">Off (Auto 90+ Langs)</option>
+          <option value="Hindi">Translate → Hindi</option>
+          <option value="English">Translate → English</option>
+          <option value="Hinglish">Translate → Hinglish</option>
+          <option value="Spanish">Translate → Spanish</option>
+          <option value="French">Translate → French</option>
+          <option value="Japanese">Translate → Japanese</option>
+          <option value="Tamil">Translate → Tamil</option>
+          <option value="Telugu">Translate → Telugu</option>
+          <option value="Marathi">Translate → Marathi</option>
+          <option value="Bengali">Translate → Bengali</option>
+          <option value="German">Translate → German</option>
+          <option value="Arabic">Translate → Arabic</option>
+        </select>
+      </div>
+    </div>
+    <div class="toggle-row" style="padding:2px 0;"><span>Google Search Grounding</span><input id="lvSearch" type="checkbox" checked></div>
+    <div class="toggle-row" style="padding:2px 0;"><span>Auto Barge-In (Interrupt by speaking)</span><input id="lvBarge" type="checkbox" checked></div>
+    <div class="toggle-row" style="padding:2px 0;"><span>Save Transcript to Chat &amp; RAG</span><input id="lvSaveTr" type="checkbox" checked></div>
+    <button class="primary-btn" style="margin:2px 0 0;" onclick="applyLiveSettings()">APPLY &amp; RECONNECT</button>
+  </div>
+
+  <div id="liveCaptionsBox"><div class="live-cap-line live-cap-ai"><b>ULTRON</b>Tap speak, CAM, SCR, or type below. Say anything to interrupt mid-sentence.</div></div>
+
+  <div class="composer">
+    <input id="liveTextInput" type="text" placeholder="Type to interrupt or message Live..." autocomplete="off">
+    <button class="mini-btn" onclick="interruptLiveNow()">STOP</button>
+    <button class="send-btn" onclick="sendLiveMsg()">SEND</button>
+  </div>
+
+  <div class="live-dock">
+    <button class="dock-btn" id="dockCam" onclick="toggleLiveCam()">CAM</button>
+    <button class="dock-btn" id="dockScr" onclick="toggleLiveScr()">SCR</button>
+    <button class="dock-btn" onclick="liveShareImg()">IMG</button>
+    <button class="dock-btn" id="dockMute" onclick="toggleLiveMute()">MUTE</button>
+    <button class="dock-btn" id="dockPause" onclick="toggleLivePause()">PAUSE</button>
+    <button class="dock-btn end" onclick="endGeminiLive()">END</button>
+  </div>
+</div>
 
 <div id="lockOverlay">
   <div class="dot" style="width:14px;height:14px;"></div>
@@ -199,7 +369,7 @@
   <header>
     <div class="brand"><div class="dot"></div>PROJECT <span>ULTRON</span></div>
     <div class="header-right">
-      <span class="mode-pill" id="modePill">v6.5 PRO</span>
+      <span class="mode-pill" id="modePill">v6.6 LIVE</span>
       <button class="kill-btn" id="killBtn" onclick="toggleStopAll()">STOP_ALL</button>
     </div>
   </header>
@@ -210,8 +380,9 @@
       <canvas id="orbCanvas" width="152" height="152"></canvas>
       <div class="orb-info">
         <div class="state-label" id="stateLabel">IDLE</div>
-        <div class="state-sub" id="stateSub">TEXT · IMAGE AI · SCREENSHOT · SENTRIES</div>
+        <div class="state-sub" id="stateSub">GEMINI LIVE · CAM · SCREEN · IMAGE AI</div>
         <div class="orb-actions">
+          <button class="mini-btn live-go" onclick="openGeminiLive({camera:false,screen:false})">LIVE</button>
           <button class="mini-btn mic" onclick="startVoice()">MIC</button>
           <button class="mini-btn" onclick="readScreenNow(4)">READ</button>
           <button class="mini-btn" onclick="takeShot(3, false)">SHOT</button>
@@ -222,21 +393,21 @@
     </div>
     <div class="messages" id="messages"></div>
     <div class="chips">
+      <button class="chip" style="border-color:#ef4444;color:#fecaca;" onclick="openGeminiLive({camera:false,screen:false})">gemini live</button>
+      <button class="chip" onclick="openGeminiLive({camera:true,screen:false})">cam live</button>
+      <button class="chip" onclick="openGeminiLive({camera:false,screen:true})">screen live</button>
       <button class="chip" onclick="prefillChat('whatsapp Rahul hi ')">whatsapp</button>
       <button class="chip" onclick="prefillChat('generate image ')">ai image</button>
       <button class="chip" onclick="quickCmd('take screenshot')">screenshot</button>
       <button class="chip" onclick="prefillChat('/sentry research ')">sentry:research</button>
-      <button class="chip" onclick="prefillChat('/sentry code ')">sentry:code</button>
       <button class="chip" onclick="goStudio('web')">web builder</button>
-      <button class="chip" onclick="quickCmd('read screen')">read screen</button>
       <button class="chip" onclick="quickCmd('battery batao')">battery batao</button>
-      <button class="chip" onclick="quickCmd('torch chalu karo')">torch chalu</button>
       <button class="chip" onclick="goStudio('video')">clip video</button>
       <button class="chip" onclick="goStudio('growth')">yt trends</button>
       <button class="chip" onclick="quickCmd('help')">help</button>
     </div>
     <div class="composer">
-      <input id="chatInput" type="text" placeholder="Say 'whatsapp Rahul hi', 'generate image...', 'screenshot'..." autocomplete="off">
+      <input id="chatInput" type="text" placeholder="Tap LIVE, or say 'gemini live', 'whatsapp Rahul hi'..." autocomplete="off">
       <button class="send-btn" onclick="sendChat()">SEND</button>
     </div>
   </section>
@@ -777,6 +948,14 @@
         <div style="font-size:9px;color:#64748b;line-height:1.35;">Works with OpenAI, Together AI, Fireworks, or any self-hosted SD Forge / ComfyUI OpenAI-compatible bridge. Leave blank to use Pollinations Free or Gemini Imagen 3.</div>
       </div>
 
+      <div class="section-title">GEMINI LIVE (FULL-DUPLEX VOICE + VISION)</div>
+      <div class="card">
+        <div style="font-size:10px;color:#cbd5e1;margin-bottom:6px;line-height:1.4;">
+          Real-time bidirectional voice (16kHz in / 24kHz out) with instant barge-in, 8 HD voices, live camera vision, screen sharing, Live Translate, live captions, Google Search grounding &amp; 22 native tools via your Gemini API key above.
+        </div>
+        <button class="primary-btn" style="margin:0;" onclick="openGeminiLive({camera:false,screen:false})">LAUNCH GEMINI LIVE</button>
+      </div>
+
       <div class="section-title">OWNER-ONLY VOICE LOCK (BIO / PIN PROTECTED)</div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:6px;">
@@ -842,7 +1021,7 @@
   window.pState = pState;
 
   const MODES = {
-    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'TEXT · IMAGE AI · SCREENSHOT · SENTRIES' },
+    idle:      { speed: 0.018, pulse: 0.06, color: [239,68,68],   sub: 'GEMINI LIVE · CAM · SCREEN · IMAGE AI' },
     listening: { speed: 0.04,  pulse: 0.13, color: [248,113,113], sub: 'LISTENING · SPEAK NOW' },
     thinking:  { speed: 0.085, pulse: 0.13, color: [245,158,11],  sub: 'AGENT LOOP & POLICY CHECK' },
     speaking:  { speed: 0.06,  pulse: 0.18, color: [239,68,68],   sub: 'STREAMING TTS · TAP STOP TTS' },
@@ -1659,15 +1838,13 @@
     if (killEngaged) { addMsg('bot', 'STOP_ALL active. Tap RESET first.', 'SAFETY'); return; }
     if (text === 'help') {
       addMsg('bot',
-        'PROJECT ULTRON v6.5.0:\n' +
+        'PROJECT ULTRON v6.6.0:\n' +
+        '• GEMINI LIVE: "gemini live", "camera live", "live screen share", "live translate hindi" (full-duplex voice, barge-in, 8 voices, live captions, Search grounding, 22 tools, Talk↔Type)\n' +
         '• TEXTING: "whatsapp Rahul hi", "send sms Rahul omw", or AUTO → TEXT / WHATSAPP / SHARE\n' +
         '• AI IMAGES: "image prompt <idea>", "generate image <idea>" (Pollinations Free / Gemini Imagen 3 / Any OpenAI API)\n' +
-        '• SCREENSHOT: "take screenshot", "screenshot lo", "screenshot ocr" (saves PNG + opens PHOTO editor)\n' +
-        '• MEDIA BY NAME: "play song sahiba", "play video bmw edit", "play X on spotify/yt music", "gaana roko"\n' +
-        '• EVERYDAY AUTO: "study mode", "dnd on/off", "brightness 25%", Charger Full Alert (95%)\n' +
-        '• PRIME & 4 SENTRIES: /sentry research|code|sec|watch <task> + Metallic Voice DSP\n' +
-        '• UPI SOUNDBOX, TRIAGE, PRICE WATCH, WORKFLOWS, STUDIO (DOCS/PHOTO/VIDEO/GROWTH/WEB)\n' +
-        '• VOICE LOCK, CONTACTS CALL/SMS/WA, READ SCREEN + NEON RED GLOW, 128-dim RAG', 'HELP', false);
+        '• SCREENSHOT: "take screenshot", "screenshot lo", "screenshot ocr"\n' +
+        '• MEDIA BY NAME, STUDY MODE, DND, BRIGHTNESS, SOUNDBOX, WORKFLOWS, STUDIO (DOCS/PHOTO/VIDEO/GROWTH/WEB)\n' +
+        '• VOICE LOCK, CONTACTS, READ SCREEN + NEON RED GLOW, 128-dim RAG', 'HELP', false);
       return;
     }
     if (text.startsWith('/remember ')) {
@@ -1821,7 +1998,7 @@
     document.getElementById('cfgKey').placeholder = cfg.hasGeminiKey ? 'Saved on device (enter new to replace)' : 'AIza... (optional)';
     document.getElementById('cfgHaToken').placeholder = cfg.hasHaToken ? 'Saved on device (enter new to replace)' : 'Long-lived token';
     document.getElementById('cfgBackendTok').placeholder = cfg.hasBackendToken ? 'Saved on device (enter new to replace)' : 'Matches ULTRON_API_TOKEN';
-    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.5 PRO'));
+    document.getElementById('modePill').textContent = cfg.voiceLockEnabled ? 'VOICE LOCK' : (cfg.backendUrl ? 'PAIRED' : (cfg.hasGeminiKey ? 'AGENT LIVE' : 'v6.6 LIVE'));
     syncVoiceLockUi(!!cfg.voiceLockEnabled, !!cfg.hasVoiceprint, cfg.voiceLockThreshold || 78);
     const iUrl = document.getElementById('cfgImgUrl');
     if (iUrl) iUrl.value = cfg.imgApiUrl || '';
@@ -1829,6 +2006,13 @@
     if (iKey) iKey.placeholder = cfg.hasImgApiKey ? 'Saved on device (enter new to replace)' : 'sk-... / Together / Fireworks key';
     const iMdl = document.getElementById('cfgImgModel');
     if (iMdl) iMdl.value = cfg.imgApiModel || 'dall-e-3';
+    if (document.getElementById('lvModel')) document.getElementById('lvModel').value = cfg.liveModel || 'gemini-live-1';
+    if (document.getElementById('lvVoice')) document.getElementById('lvVoice').value = cfg.liveVoice || 'Charon';
+    if (document.getElementById('lvPersona')) document.getElementById('lvPersona').value = cfg.livePersona || 'movie';
+    if (document.getElementById('lvTranslate')) document.getElementById('lvTranslate').value = cfg.liveTranslateLang || 'off';
+    if (document.getElementById('lvSearch')) document.getElementById('lvSearch').checked = cfg.liveGoogleSearch !== false;
+    if (document.getElementById('lvBarge')) document.getElementById('lvBarge').checked = cfg.liveAutoBarge !== false;
+    if (document.getElementById('lvSaveTr')) document.getElementById('lvSaveTr').checked = cfg.liveSaveTranscript !== false;
     liveGlowPref = cfg.liveGlowEnabled !== false;
     const gChk = document.getElementById('cfgLiveGlow');
     if (gChk) gChk.checked = liveGlowPref;
@@ -2097,8 +2281,299 @@
   function escAttr(s) { return String(s).replace(/['\\]/g, '\\$&'); }
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
+  // ---- v6.6.0 GEMINI LIVE CONTROLLER ----
+  const liveOrb = document.getElementById('liveOrbCanvas');
+  const liveCtx = liveOrb ? liveOrb.getContext('2d') : null;
+  let liveOpen = false, liveMinimized = false, liveMuted = false, livePaused = false;
+  let liveCamOn = false, liveScrOn = false, liveCaptionsOn = true, liveFallback = false;
+  let liveMicAmp = 0, liveAiAmp = 0, liveOrbPhase = 0, liveStartTs = 0, liveTimerHandle = null;
+  let liveTranscriptLog = [], activeCapRole = '', activeCapEl = null;
+
+  function drawLiveOrbLoop() {
+    if (liveCtx && liveOpen && !liveMinimized) {
+      const w = liveOrb.width, h = liveOrb.height, cxl = w / 2, cyl = h / 2;
+      const energy = Math.max(liveMicAmp, liveAiAmp);
+      const isAi = liveAiAmp > liveMicAmp + 0.05;
+      const baseColor = livePaused ? [148, 163, 184] : (liveMuted ? [245, 158, 11] : (isAi ? [255, 34, 68] : [59, 130, 246]));
+      const [r, g, b] = baseColor;
+      liveOrbPhase += 0.025 + energy * 0.07;
+      liveCtx.clearRect(0, 0, w, h);
+
+      const haloR = 128 + energy * 52 + Math.sin(liveOrbPhase * 2.1) * 10;
+      const grd = liveCtx.createRadialGradient(cxl, cyl, 18, cxl, cyl, haloR);
+      grd.addColorStop(0, `rgba(${r},${g},${b},${0.62 + energy * 0.30})`);
+      grd.addColorStop(0.55, `rgba(${r},${g},${b},${0.18 + energy * 0.16})`);
+      grd.addColorStop(1, 'rgba(2,3,8,0)');
+      liveCtx.fillStyle = grd;
+      liveCtx.beginPath(); liveCtx.arc(cxl, cyl, haloR, 0, Math.PI * 2); liveCtx.fill();
+
+      liveCtx.save(); liveCtx.translate(cxl, cyl); liveCtx.rotate(liveOrbPhase);
+      liveCtx.lineWidth = 4 + energy * 4;
+      for (let i = 0; i < 8; i++) {
+        const a = i * (Math.PI / 4);
+        liveCtx.strokeStyle = i % 2 === 0 ? `rgba(${r},${g},${b},0.92)` : 'rgba(255,241,242,0.35)';
+        liveCtx.beginPath(); liveCtx.arc(0, 0, 88 + energy * 18, a, a + 0.42); liveCtx.stroke();
+      }
+      liveCtx.restore();
+
+      const coreR = 52 + energy * 24 + Math.sin(liveOrbPhase * 3) * 4;
+      const core = liveCtx.createRadialGradient(cxl, cyl, 4, cxl, cyl, coreR);
+      core.addColorStop(0, '#fff1f2');
+      core.addColorStop(0.35, `rgb(${r},${g},${b})`);
+      core.addColorStop(1, `rgba(${Math.floor(r * 0.45)},${Math.floor(g * 0.25)},${Math.floor(b * 0.25)},0.95)`);
+      liveCtx.fillStyle = core;
+      liveCtx.beginPath(); liveCtx.arc(cxl, cyl, coreR, 0, Math.PI * 2); liveCtx.fill();
+
+      // Animate 12 waveform bars
+      const bars = document.querySelectorAll('#liveWave .live-bar');
+      bars.forEach((el, idx) => {
+        const wave = Math.abs(Math.sin(liveOrbPhase * 2.4 + idx * 0.55));
+        const px = Math.round(5 + (0.12 + energy * 0.88) * wave * 22);
+        el.style.height = px + 'px';
+        el.style.background = isAi ? '#ff4d6d' : (liveMuted ? '#f59e0b' : '#60a5fa');
+      });
+      liveMicAmp *= 0.90;
+      liveAiAmp *= 0.90;
+    }
+    requestAnimationFrame(drawLiveOrbLoop);
+  }
+  drawLiveOrbLoop();
+
+  function liveOptsFromUi(extra) {
+    return Object.assign({
+      model: document.getElementById('lvModel').value,
+      voice: document.getElementById('lvVoice').value,
+      persona: document.getElementById('lvPersona').value,
+      translateLang: document.getElementById('lvTranslate').value,
+      googleSearch: document.getElementById('lvSearch').checked,
+      autoBarge: document.getElementById('lvBarge').checked,
+      saveTranscript: document.getElementById('lvSaveTr').checked
+    }, extra || {});
+  }
+  function fmtTimer(sec) {
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+  function resetLiveVisualMode() {
+    const showPreview = liveCamOn || liveScrOn;
+    document.getElementById('liveOrbCanvas').style.display = showPreview ? 'none' : 'block';
+    document.getElementById('liveWave').style.display = showPreview ? 'none' : 'flex';
+    document.getElementById('livePreviewWrap').style.display = showPreview ? 'block' : 'none';
+    document.getElementById('liveFlipBtn').style.display = liveCamOn ? 'inline-block' : 'none';
+    document.getElementById('liveTorchBtn').style.display = liveCamOn ? 'inline-block' : 'none';
+    document.getElementById('dockCam').classList.toggle('on', liveCamOn);
+    document.getElementById('dockScr').classList.toggle('on', liveScrOn);
+  }
+  window.openGeminiLive = extra => {
+    if (killEngaged) { showToast('STOP_ALL active. Tap RESET first.'); return; }
+    if (extra && extra.translateLang && extra.translateLang !== 'off') {
+      const sel = document.getElementById('lvTranslate');
+      let found = false;
+      for (let i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value.toLowerCase() === extra.translateLang.toLowerCase()) { sel.selectedIndex = i; found = true; break; }
+      }
+      if (!found) {
+        const opt = document.createElement('option');
+        opt.value = extra.translateLang; opt.textContent = 'Translate → ' + extra.translateLang;
+        sel.appendChild(opt); sel.value = extra.translateLang;
+      }
+    }
+    liveOpen = true; liveMinimized = false; liveMuted = false; livePaused = false; liveFallback = false;
+    liveCamOn = !!(extra && extra.camera); liveScrOn = !!(extra && extra.screen);
+    liveTranscriptLog = []; activeCapRole = ''; activeCapEl = null;
+    document.getElementById('liveCaptionsBox').innerHTML = '';
+    document.getElementById('dockMute').classList.remove('warn');
+    document.getElementById('dockPause').classList.remove('warn');
+    document.getElementById('liveMinPill').classList.remove('show');
+    document.getElementById('geminiLiveOverlay').classList.add('open');
+    document.getElementById('liveStateText').textContent = 'CONNECTING';
+    resetLiveVisualMode();
+    liveStartTs = Date.now();
+    clearInterval(liveTimerHandle);
+    liveTimerHandle = setInterval(() => {
+      const txt = fmtTimer(Math.floor((Date.now() - liveStartTs) / 1000));
+      document.getElementById('liveTimer').textContent = txt;
+      document.getElementById('liveMinText').textContent = 'LIVE · ' + txt;
+    }, 1000);
+    if (hasNative) {
+      UltronNative.startLiveSession(JSON.stringify(liveOptsFromUi()));
+      if (liveCamOn) setTimeout(() => UltronNative.toggleLiveCamera(true, false), 500);
+      if (liveScrOn) setTimeout(() => UltronNative.toggleLiveScreenShare(true), 600);
+    } else {
+      document.getElementById('liveStateText').textContent = 'PREVIEW';
+      document.getElementById('liveDetailLine').textContent = 'Native Android bridge required for full-duplex audio';
+    }
+  };
+  window.endGeminiLive = () => {
+    const hadLines = liveTranscriptLog.length > 0;
+    const summary = liveTranscriptLog.slice(-16).map(x => `${x.role === 'user' ? 'YOU' : 'ULTRON'}: ${x.text}`).join('\n');
+    const saveTr = document.getElementById('lvSaveTr').checked;
+    liveOpen = false; liveMinimized = false; liveCamOn = false; liveScrOn = false;
+    clearInterval(liveTimerHandle); liveTimerHandle = null;
+    document.getElementById('geminiLiveOverlay').classList.remove('open');
+    document.getElementById('liveMinPill').classList.remove('show');
+    document.getElementById('liveSettingsDrawer').classList.remove('open');
+    if (hasNative) UltronNative.stopLiveSession();
+    if (hadLines && saveTr) {
+      addMsg('bot', summary, 'GEMINI LIVE // TRANSCRIPT', false);
+      if (hasNative) UltronNative.saveLiveTranscriptToMemory(summary);
+    }
+    if (!killEngaged) setState('idle');
+  };
+  window.minimizeLiveOverlay = () => {
+    liveMinimized = true;
+    document.getElementById('geminiLiveOverlay').classList.remove('open');
+    document.getElementById('liveMinPill').classList.add('show');
+  };
+  window.restoreLiveOverlay = () => {
+    liveMinimized = false;
+    document.getElementById('liveMinPill').classList.remove('show');
+    document.getElementById('geminiLiveOverlay').classList.add('open');
+  };
+  window.toggleLiveDrawer = () => {
+    document.getElementById('liveSettingsDrawer').classList.toggle('open');
+  };
+  window.toggleLiveCaptions = () => {
+    liveCaptionsOn = !liveCaptionsOn;
+    document.getElementById('liveCaptionsBox').style.display = liveCaptionsOn ? 'flex' : 'none';
+    document.getElementById('liveCcBtn').classList.toggle('on', liveCaptionsOn);
+  };
+  window.applyLiveSettings = () => {
+    const opts = liveOptsFromUi();
+    if (hasNative) UltronNative.saveLivePreferences(JSON.stringify(opts));
+    document.getElementById('liveSettingsDrawer').classList.remove('open');
+    if (liveOpen && hasNative) {
+      UltronNative.startLiveSession(JSON.stringify(opts));
+      showToast('Reconnecting Gemini Live with new voice/settings...');
+    }
+  };
+  window.toggleLiveMute = () => {
+    liveMuted = !liveMuted;
+    document.getElementById('dockMute').classList.toggle('warn', liveMuted);
+    document.getElementById('dockMute').textContent = liveMuted ? 'MUTED' : 'MUTE';
+    if (hasNative) UltronNative.setLiveMuted(liveMuted);
+  };
+  window.toggleLivePause = () => {
+    livePaused = !livePaused;
+    document.getElementById('dockPause').classList.toggle('warn', livePaused);
+    document.getElementById('dockPause').textContent = livePaused ? 'RESUME' : 'PAUSE';
+    if (hasNative) UltronNative.setLivePaused(livePaused);
+  };
+  window.interruptLiveNow = () => { if (hasNative) UltronNative.interruptLive(); };
+  window.sendLiveMsg = () => {
+    const inp = document.getElementById('liveTextInput');
+    const txt = inp.value.trim();
+    if (!txt) return;
+    inp.value = '';
+    if (hasNative) UltronNative.sendLiveText(txt);
+    else window.onLiveTranscript(JSON.stringify({ role: 'user', text: txt, final: true }));
+  };
+  document.getElementById('liveTextInput').addEventListener('keydown', e => { if (e.key === 'Enter') window.sendLiveMsg(); });
+  window.toggleLiveCam = () => {
+    liveCamOn = !liveCamOn;
+    if (liveCamOn) liveScrOn = false;
+    resetLiveVisualMode();
+    if (hasNative) UltronNative.toggleLiveCamera(liveCamOn, false);
+  };
+  window.liveFlipCam = () => { if (hasNative) showToast('Camera: ' + UltronNative.flipLiveCamera()); };
+  window.liveToggleTorch = () => { if (hasNative) showToast(UltronNative.toggleLiveTorch() ? 'Camera torch ON' : 'Camera torch OFF'); };
+  window.toggleLiveScr = () => {
+    liveScrOn = !liveScrOn;
+    if (liveScrOn) liveCamOn = false;
+    resetLiveVisualMode();
+    if (hasNative) UltronNative.toggleLiveScreenShare(liveScrOn);
+  };
+  window.stopLiveVision = () => {
+    liveCamOn = false; liveScrOn = false;
+    resetLiveVisualMode();
+    if (hasNative) { UltronNative.toggleLiveCamera(false, false); UltronNative.toggleLiveScreenShare(false); }
+  };
+  window.liveShareImg = () => { if (hasNative) UltronNative.pickLiveImage(); };
+
+  // Native -> JS Gemini Live callbacks
+  window.onLiveOpenRequest = jsonStr => {
+    try { window.openGeminiLive(JSON.parse(jsonStr || '{}')); }
+    catch { window.openGeminiLive({}); }
+  };
+  window.onLiveState = jsonStr => {
+    try {
+      const s = JSON.parse(jsonStr);
+      const st = String(s.state || 'live').toUpperCase();
+      liveFallback = (s.state === 'fallback');
+      document.getElementById('liveStateText').textContent = st;
+      if (s.detail) document.getElementById('liveDetailLine').textContent = s.detail;
+      if (s.state === 'camera') { liveCamOn = true; liveScrOn = false; resetLiveVisualMode(); }
+    } catch {}
+  };
+  window.onLiveAudioLevel = (mic, ai) => {
+    liveMicAmp = Math.max(liveMicAmp, Number(mic) || 0);
+    liveAiAmp = Math.max(liveAiAmp, Number(ai) || 0);
+  };
+  window.onLiveTranscript = jsonStr => {
+    try {
+      const d = JSON.parse(jsonStr);
+      if (d.role === 'turn_end') { activeCapRole = ''; activeCapEl = null; return; }
+      const txt = String(d.text || '');
+      if (!txt) return;
+      const box = document.getElementById('liveCaptionsBox');
+      if (d.role === activeCapRole && activeCapEl && !d.final) {
+        activeCapEl.querySelector('span').textContent += txt;
+        liveTranscriptLog[liveTranscriptLog.length - 1].text += txt;
+      } else {
+        const div = document.createElement('div');
+        div.className = 'live-cap-line ' + (d.role === 'user' ? 'live-cap-user' : 'live-cap-ai');
+        const b = document.createElement('b'); b.textContent = d.role === 'user' ? 'YOU' : 'ULTRON';
+        const sp = document.createElement('span'); sp.textContent = txt;
+        div.appendChild(b); div.appendChild(sp);
+        box.appendChild(div);
+        activeCapRole = d.final ? '' : d.role;
+        activeCapEl = d.final ? null : div;
+        liveTranscriptLog.push({ role: d.role, text: txt });
+        if (liveTranscriptLog.length > 80) liveTranscriptLog.shift();
+      }
+      box.scrollTop = box.scrollHeight;
+    } catch {}
+  };
+  window.onLiveToolEvent = jsonStr => {
+    try {
+      const t = JSON.parse(jsonStr);
+      const pill = document.getElementById('liveToolPill');
+      pill.textContent = '⚙ TOOL: ' + t.name;
+      pill.style.display = 'block';
+      clearTimeout(pill._tm);
+      pill._tm = setTimeout(() => { pill.style.display = 'none'; }, 3000);
+    } catch {}
+  };
+  window.onLiveCameraFrame = dataUrl => {
+    const im = document.getElementById('livePreviewImg');
+    if (im && dataUrl) {
+      im.src = dataUrl;
+      if (!liveCamOn && !liveScrOn) {
+        document.getElementById('livePreviewWrap').style.display = 'block';
+      }
+    }
+  };
+  window.onLiveScreenStatus = jsonStr => {
+    try {
+      const d = JSON.parse(jsonStr);
+      liveScrOn = !!d.on;
+      document.getElementById('liveDetailLine').textContent = d.msg || '';
+      resetLiveVisualMode();
+    } catch {}
+  };
+  window.onLiveError = msg => {
+    showToast(msg);
+    document.getElementById('liveDetailLine').textContent = msg;
+  };
+  window.onLiveClosed = reason => {
+    if (liveOpen && !liveFallback) {
+      document.getElementById('liveStateText').textContent = 'ENDED';
+      document.getElementById('liveDetailLine').textContent = reason || 'Session closed';
+    }
+  };
+
   loadSettings();
-  addMsg('bot', 'Project Ultron v6.5.0 online, Boss.\nNEW in v6.5.0:\n• Texting: WhatsApp draft (+91 default), SMS & Share Sheet with contact picker ("whatsapp Rahul hi")\n• AI Image Studio (STUDIO → PHOTO): Prompt Enhancer (7 styles) + Pollinations Free, Gemini Imagen 3 & any OpenAI-compatible Image API\n• Native Screenshot: "take screenshot" / "screenshot ocr" / SHOT button (hides Neon Glow, saves PNG to Pictures/ProjectUltron/ & opens PHOTO editor)', 'ULTRON // v6.5.0', false);
+  addMsg('bot', 'Project Ultron v6.6.0 online, Boss.\nNEW in v6.6.0 — FULL GEMINI LIVE SUITE:\n• Bidirectional voice (gemini-live-1 GA · 16kHz in / 24kHz out + hardware AEC/NS)\n• True instant barge-in, Mute, Pause & Minimize (cross-app Neon Red glow)\n• Live Camera Vision (Rear/Front flip + Torch) & Live Screen Share (~1 fps)\n• Share any Image into Live, 8 HD Voices, 6 Personas & Live Translate (12+ langs)\n• Real-time dual captions (CC), Talk↔Type switching, Google Search grounding, 22 native tools & auto-saved Transcript to Chat/RAG', 'ULTRON // v6.6.0', false);
 })();
 </script>
 </body>
