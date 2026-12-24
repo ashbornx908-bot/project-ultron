@@ -7,17 +7,24 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * Native SQLite database implementing the exact Project Ultron blueprint schema:
- * - memories (id, content, category, importance, created_at)
- * - facts (subject, relation, object, updated_at)
+ * Native SQLite database v3 implementing the Project Ultron blueprint schema:
+ * - memories (with 64-dim local cosine-similarity embeddings for offline semantic RAG!)
+ * - facts (subject, relation, object triples)
  * - audit_log (append-only via SQLite triggers)
- * - reminders (persistent automation queue, v2.0.0)
+ * - reminders (persistent queue synced with AlarmManager OS notifications)
  */
 public class UltronDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "ultron_local.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
+    private static final int EMBED_DIM = 64;
 
     public UltronDbHelper(Context ctx) {
         super(ctx, DB_NAME, null, DB_VERSION);
@@ -30,6 +37,7 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
             "content TEXT NOT NULL, " +
             "category TEXT DEFAULT 'general', " +
+            "embedding TEXT, " +
             "importance REAL DEFAULT 0.6, " +
             "created_at REAL NOT NULL)"
         );
@@ -77,18 +85,75 @@ public class UltronDbHelper extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
-        if (oldV < 2) {
-            createRemindersTable(db);
+        if (oldV < 2) createRemindersTable(db);
+        if (oldV < 3) {
+            try {
+                db.execSQL("ALTER TABLE memories ADD COLUMN embedding TEXT");
+            } catch (Exception ignored) {}
         }
+    }
+
+    /** Zero-dependency normalized 64-dim SHA-256 feature-hashing vector embedding. */
+    public static double[] computeEmbedding(String text) {
+        double[] vec = new double[EMBED_DIM];
+        if (text == null || text.trim().isEmpty()) return vec;
+        String[] tokens = text.toLowerCase(Locale.ROOT).split("[^a-z0-9_]+");
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            for (String tok : tokens) {
+                if (tok.isEmpty()) continue;
+                byte[] d = md.digest(tok.getBytes(StandardCharsets.UTF_8));
+                int idx = ((d[0] & 0xFF) << 8 | (d[1] & 0xFF)) % EMBED_DIM;
+                double sign = ((d[2] & 1) == 0) ? 1.0 : -1.0;
+                vec[idx] += sign;
+            }
+        } catch (Exception ignored) {}
+        double sumSq = 0.0;
+        for (double v : vec) sumSq += v * v;
+        double norm = Math.sqrt(sumSq);
+        if (norm > 0.0) {
+            for (int i = 0; i < EMBED_DIM; i++) vec[i] /= norm;
+        }
+        return vec;
+    }
+
+    public static double cosineSimilarity(double[] a, double[] b) {
+        if (a == null || b == null || a.length != b.length) return 0.0;
+        double dot = 0.0, na = 0.0, nb = 0.0;
+        for (int i = 0; i < a.length; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        if (na == 0.0 || nb == 0.0) return 0.0;
+        return dot / (Math.sqrt(na) * Math.sqrt(nb));
+    }
+
+    private static String encodeVec(double[] v) {
+        JSONArray a = new JSONArray();
+        try { for (double x : v) a.put(x); } catch (Exception ignored) {}
+        return a.toString();
+    }
+
+    private static double[] decodeVec(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            JSONArray a = new JSONArray(s);
+            double[] v = new double[a.length()];
+            for (int i = 0; i < a.length(); i++) v[i] = a.getDouble(i);
+            return v;
+        } catch (Exception e) { return null; }
     }
 
     public long addMemory(String content, String category, double importance) {
         if (SafetyGate.containsSecret(content)) {
             throw new IllegalArgumentException("Blocked: refusing to store API key or secret in memory.");
         }
+        String clean = SafetyGate.redactSecrets(content.trim());
         ContentValues cv = new ContentValues();
-        cv.put("content", SafetyGate.redactSecrets(content.trim()));
+        cv.put("content", clean);
         cv.put("category", category == null || category.isEmpty() ? "general" : category);
+        cv.put("embedding", encodeVec(computeEmbedding(clean)));
         cv.put("importance", importance);
         cv.put("created_at", System.currentTimeMillis() / 1000.0);
         return getWritableDatabase().insert("memories", null, cv);
@@ -103,8 +168,8 @@ public class UltronDbHelper extends SQLiteOpenHelper {
             throw new IllegalArgumentException("Blocked: refusing to store secret in facts.");
         }
         ContentValues cv = new ContentValues();
-        cv.put("subject", subject.trim().toLowerCase());
-        cv.put("relation", relation.trim().toLowerCase());
+        cv.put("subject", subject.trim().toLowerCase(Locale.ROOT));
+        cv.put("relation", relation.trim().toLowerCase(Locale.ROOT));
         cv.put("object", SafetyGate.redactSecrets(obj.trim()));
         cv.put("updated_at", System.currentTimeMillis() / 1000.0);
         getWritableDatabase().insertWithOnConflict("facts", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
@@ -113,13 +178,59 @@ public class UltronDbHelper extends SQLiteOpenHelper {
     public String recallFact(String subject) {
         Cursor c = getReadableDatabase().rawQuery(
             "SELECT object FROM facts WHERE subject=? ORDER BY updated_at DESC LIMIT 1",
-            new String[]{subject.trim().toLowerCase()}
+            new String[]{subject.trim().toLowerCase(Locale.ROOT)}
+        );
+        try { return c.moveToFirst() ? c.getString(0) : null; }
+        finally { c.close(); }
+    }
+
+    /** Semantic cosine similarity + lexical boost RAG search (Blueprint Part 6). */
+    public JSONArray searchMemoriesJson(String query, int topK) {
+        double[] qVec = computeEmbedding(query);
+        String[] qTokens = (query == null ? "" : query.toLowerCase(Locale.ROOT)).split("[^a-z0-9_]+");
+        List<JSONObject> scored = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id, content, category, embedding, importance FROM memories", null
         );
         try {
-            return c.moveToFirst() ? c.getString(0) : null;
-        } finally {
-            c.close();
+            while (c.moveToNext()) {
+                String content = c.getString(1);
+                double[] emb = decodeVec(c.getString(3));
+                if (emb == null) emb = computeEmbedding(content);
+                double sim = cosineSimilarity(qVec, emb);
+                String cl = content.toLowerCase(Locale.ROOT);
+                int hits = 0, valid = 0;
+                for (String qt : qTokens) {
+                    if (qt.length() >= 3) { valid++; if (cl.contains(qt)) hits++; }
+                }
+                double boost = valid > 0 ? ((double) hits / valid) : 0.0;
+                double score = 0.72 * sim + 0.28 * boost;
+                JSONObject o = new JSONObject();
+                o.put("id", c.getLong(0));
+                o.put("content", content);
+                o.put("category", c.getString(2));
+                o.put("score", Math.round(score * 1000.0) / 1000.0);
+                scored.add(o);
+            }
+        } catch (Exception ignored) {
+        } finally { c.close(); }
+
+        Collections.sort(scored, (a, b) -> Double.compare(b.optDouble("score", 0), a.optDouble("score", 0)));
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < Math.min(topK, scored.size()); i++) out.put(scored.get(i));
+        return out;
+    }
+
+    public String searchContext(String query, int limit) {
+        JSONArray hits = searchMemoriesJson(query, limit);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < hits.length(); i++) {
+            JSONObject h = hits.optJSONObject(i);
+            if (h != null && h.optDouble("score", 0) >= 0.15) {
+                sb.append("- ").append(h.optString("content")).append("\n");
+            }
         }
+        return sb.toString().trim();
     }
 
     public long addReminder(String text, long dueAtMs) {
@@ -134,6 +245,12 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         return getWritableDatabase().insert("reminders", null, cv);
     }
 
+    public void markReminderFired(long id) {
+        ContentValues cv = new ContentValues();
+        cv.put("fired", 1);
+        getWritableDatabase().update("reminders", cv, "id=?", new String[]{String.valueOf(id)});
+    }
+
     public boolean deleteReminder(long id) {
         return getWritableDatabase().delete("reminders", "id=?", new String[]{String.valueOf(id)}) > 0;
     }
@@ -141,50 +258,36 @@ public class UltronDbHelper extends SQLiteOpenHelper {
     public JSONArray popDueReminders() {
         long now = System.currentTimeMillis();
         JSONArray due = new JSONArray();
-        SQLiteDatabase db = getWritableDatabase();
-        Cursor c = db.rawQuery(
+        Cursor c = getWritableDatabase().rawQuery(
             "SELECT id, text, due_at_ms FROM reminders WHERE fired=0 AND due_at_ms <= ? ORDER BY due_at_ms ASC",
             new String[]{String.valueOf(now)}
         );
         try {
             while (c.moveToNext()) {
                 long id = c.getLong(0);
-                JSONObject o = new JSONObject();
-                o.put("id", id);
-                o.put("text", c.getString(1));
-                o.put("due_at_ms", c.getLong(2));
-                due.put(o);
-
-                ContentValues cv = new ContentValues();
-                cv.put("fired", 1);
-                db.update("reminders", cv, "id=?", new String[]{String.valueOf(id)});
+                due.put(new JSONObject().put("id", id).put("text", c.getString(1)).put("due_at_ms", c.getLong(2)));
+                markReminderFired(id);
             }
         } catch (Exception ignored) {
-        } finally {
-            c.close();
-        }
+        } finally { c.close(); }
         return due;
     }
 
     public JSONArray listRemindersJson() {
         JSONArray arr = new JSONArray();
         Cursor c = getReadableDatabase().rawQuery(
-            "SELECT id, text, due_at_ms, fired FROM reminders ORDER BY fired ASC, due_at_ms ASC LIMIT 50",
-            null
+            "SELECT id, text, due_at_ms, fired FROM reminders ORDER BY fired ASC, due_at_ms ASC LIMIT 50", null
         );
         try {
             while (c.moveToNext()) {
-                JSONObject o = new JSONObject();
-                o.put("id", c.getLong(0));
-                o.put("text", c.getString(1));
-                o.put("due_at_ms", c.getLong(2));
-                o.put("fired", c.getInt(3) == 1);
-                arr.put(o);
+                arr.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("text", c.getString(1))
+                    .put("due_at_ms", c.getLong(2))
+                    .put("fired", c.getInt(3) == 1));
             }
         } catch (Exception ignored) {
-        } finally {
-            c.close();
-        }
+        } finally { c.close(); }
         return arr;
     }
 
@@ -196,19 +299,81 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         );
         try {
             while (c.moveToNext()) {
-                JSONObject o = new JSONObject();
-                o.put("id", c.getLong(0));
-                o.put("content", c.getString(1));
-                o.put("category", c.getString(2));
-                o.put("importance", c.getDouble(3));
-                o.put("created_at", c.getDouble(4));
-                arr.put(o);
+                arr.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("content", c.getString(1))
+                    .put("category", c.getString(2))
+                    .put("importance", c.getDouble(3))
+                    .put("created_at", c.getDouble(4)));
             }
         } catch (Exception ignored) {
-        } finally {
-            c.close();
-        }
+        } finally { c.close(); }
         return arr;
+    }
+
+    public JSONArray listFactsJson() {
+        JSONArray arr = new JSONArray();
+        Cursor c = getReadableDatabase().rawQuery(
+            "SELECT subject, relation, object FROM facts ORDER BY updated_at DESC LIMIT 500", null
+        );
+        try {
+            while (c.moveToNext()) {
+                arr.put(new JSONObject()
+                    .put("subject", c.getString(0))
+                    .put("relation", c.getString(1))
+                    .put("object", c.getString(2)));
+            }
+        } catch (Exception ignored) {
+        } finally { c.close(); }
+        return arr;
+    }
+
+    public String exportBackupJson() throws Exception {
+        return new JSONObject()
+            .put("version", 3)
+            .put("exported_at", System.currentTimeMillis() / 1000.0)
+            .put("memories", listMemoriesJson(1000))
+            .put("facts", listFactsJson())
+            .put("reminders", listRemindersJson())
+            .toString();
+    }
+
+    public String importBackupJson(String raw) throws Exception {
+        JSONObject root = new JSONObject(raw);
+        int memCount = 0, factCount = 0, remCount = 0;
+        JSONArray mems = root.optJSONArray("memories");
+        if (mems != null) {
+            for (int i = 0; i < mems.length(); i++) {
+                JSONObject m = mems.getJSONObject(i);
+                try {
+                    addMemory(m.getString("content"), m.optString("category", "restored"), m.optDouble("importance", 0.6));
+                    memCount++;
+                } catch (Exception ignored) {}
+            }
+        }
+        JSONArray facts = root.optJSONArray("facts");
+        if (facts != null) {
+            for (int i = 0; i < facts.length(); i++) {
+                JSONObject f = facts.getJSONObject(i);
+                try {
+                    rememberFact(f.getString("subject"), f.optString("relation", "is"), f.getString("object"));
+                    factCount++;
+                } catch (Exception ignored) {}
+            }
+        }
+        JSONArray rems = root.optJSONArray("reminders");
+        if (rems != null) {
+            for (int i = 0; i < rems.length(); i++) {
+                JSONObject r = rems.getJSONObject(i);
+                if (!r.optBoolean("fired", false)) {
+                    try {
+                        addReminder(r.getString("text"), r.getLong("due_at_ms"));
+                        remCount++;
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+        return "Restored " + memCount + " memories, " + factCount + " facts, and " + remCount + " pending reminders.";
     }
 
     public long logAudit(String agentId, String toolName, String argsSummary, String approvedBy, String status) {
@@ -231,44 +396,17 @@ public class UltronDbHelper extends SQLiteOpenHelper {
         );
         try {
             while (c.moveToNext()) {
-                JSONObject o = new JSONObject();
-                o.put("id", c.getLong(0));
-                o.put("agent_id", c.getString(1));
-                o.put("tool_name", c.getString(2));
-                o.put("args_summary", c.getString(3));
-                o.put("approved_by", c.getString(4));
-                o.put("status", c.getString(5));
-                o.put("created_at", c.getDouble(6));
-                arr.put(o);
+                arr.put(new JSONObject()
+                    .put("id", c.getLong(0))
+                    .put("agent_id", c.getString(1))
+                    .put("tool_name", c.getString(2))
+                    .put("args_summary", c.getString(3))
+                    .put("approved_by", c.getString(4))
+                    .put("status", c.getString(5))
+                    .put("created_at", c.getDouble(6)));
             }
         } catch (Exception ignored) {
-        } finally {
-            c.close();
-        }
+        } finally { c.close(); }
         return arr;
-    }
-
-    public String searchContext(String query, int limit) {
-        String low = query == null ? "" : query.toLowerCase();
-        String[] words = low.split("\\s+");
-        StringBuilder sb = new StringBuilder();
-        JSONArray mems = listMemoriesJson(80);
-        int added = 0;
-        for (int i = 0; i < mems.length() && added < limit; i++) {
-            try {
-                JSONObject m = mems.getJSONObject(i);
-                String text = m.getString("content");
-                String tl = text.toLowerCase();
-                for (String w : words) {
-                    if (w.length() >= 3 && tl.contains(w)) {
-                        sb.append("- ").append(text).append("\n");
-                        added++;
-                        break;
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return sb.toString().trim();
     }
 }
